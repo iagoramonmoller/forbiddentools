@@ -48,12 +48,12 @@ Herramienta profesional e independiente de ingeniería inversa, edición y recom
 - **Visualizador 3D Interactivo:** Representación visual en tiempo real de la cuadrícula de batalla con colocación de monstruos, fondos de campo y efectos de atmósfera.
 - **Gestor de Presets:** Exporta e importa configuraciones personalizadas en formato JSON.
 
-### 6. ⚔️ Mazos de Duelistas y Dificultad IA (39 Rivales)
+### 6. ⚔️ Mazos de Duelistas (39 Rivales)
 - **Edición de Mazos:** Modifica la baraja completa de 40 cartas de los 39 duelistas del juego (desde Simon Muran y Jono hasta Heishin, Seto 3.º y Nitemare).
-- **Selector de Agresividad IA:** Ajusta el porcentaje de fusiones y toma de decisiones tácticas de la IA del 0% al 100%.
+- **Sin campo «dificultad»:** se retiró el byte de SLUS `0x082090`. No es una tabla por duelista (cae dentro de los registros de 9 bytes de parámetros de IA en `0x081FF0`), así que el build nunca lo toca y conserva siempre los bytes de la base.
 
 ### 7. 🏆 Tablas de Drop y Buscador Inverso
-- **Inspección de Calificaciones:** Visualiza y edita los drops en los 4 rangos oficiales: **SA-POW**, **BCD-POW**, **SA-TEC** y **BCD-TEC**.
+- **Inspección de Calificaciones:** Visualiza y edita los 3 pools de drop: **SA-POW**, **BCD** y **SA-TEC**. El mazo del duelista es un pool aparte (**Deck**) que se edita en la pestaña de oponentes; editar drops nunca lo cambia.
 - **Auto-Normalización a 2,048:** Mantiene el balance matemático estricto exigido por la tabla de números pseudoaleatorios (PRNG) de Konami.
 - **Buscador Inverso ("¿Quién da esta carta?"):** Busca cualquier carta para conocer de inmediato qué rivales la entregan, en qué rango y con qué porcentaje exacto.
 - **Guía de Calificaciones:** Explicación técnica integrada sobre cómo el juego califica turnos, fusiones, cartas restantes y trampas activadas para otorgar las letras de rango.
@@ -95,7 +95,7 @@ ygo_fm_rom_suite/
 │   ├── cdrom.py               # Motor de sectores CD-ROM ISO-9660 Modo 2 Forma 1
 │   ├── builder.py             # Recompilador de disco y generador de paridades EDC/ECC
 │   ├── fusions.py             # Base de datos y sincronizador de 7 arenas de fusión
-│   ├── decks.py               # Mazos de duelistas y dificultad de la IA
+│   ├── decks.py               # Lista de duelistas (solo nombres; los mazos están en el pool Deck)
 │   ├── drops.py               # Tablas de recompensas, búsqueda inversa y normalizador
 │   ├── starter_deck.py        # Motor de probabilidades de los 7 pools del mazo inicial
 │   ├── starter_deck_data.py   # Datos base64 de pools vanilla y respaldo
@@ -103,10 +103,8 @@ ygo_fm_rom_suite/
 │   ├── duel_board_renderer.py # Visualizador interactivo 3D del campo de duelo
 │   ├── engine_patches.py      # Parches Drop x100, baúl e inyección anti-bloqueo
 │   ├── mips_engine.py         # Desensamblador MIPS R3000A y escáner de patrones AOB
-│   └── merger.py              # Motor quirúrgico de fusión entre 2 imágenes ISO
 ├── ui/                        # Módulos de interfaz de usuario
 │   ├── gui.py                 # Interfaz gráfica moderna en Tkinter (tema oscuro)
-│   └── cli.py                 # Interfaz de línea de comandos para automatización
 └── tests/                     # Suite de pruebas automatizadas (53 tests)
     ├── test_cards.py          # Pruebas de serialización de cartas y glifos
     ├── test_card_graphics.py  # Pruebas de conversión BGR555 e ingesta de arte

@@ -2,7 +2,7 @@
 Fusion Database and Sync Engine for Yu-Gi-Oh! Forbidden Memories.
 Manages the 64KB fusion tables across all 7 battle arenas in DATA/WA_MRG.MRG.
 Supports parsing, querying, exporting, and 1-click importing of expanded fusion tables
-from mods (such as Dream Mod 15x).
+from mods (such as Möller's Mod).
 """
 
 import struct
@@ -28,6 +28,8 @@ def serialize_card_fusions(recipes: List[Tuple[int, int]]) -> bytes:
         out.append(511 - count)
     else:
         out.append(count)
+    # Con cuenta impar la última mitad queda vacía (0,0): el juego la compara igual, pero partner 0 nunca coincide.
+    # Las recetas decodificadas por decode_card_fusions ya traen la mitad extra, así que no se pierden.
     for i in range(0, count, 2):
         p1, r1 = recipes[i]
         p2, r2 = recipes[i + 1] if i + 1 < count else (0, 0)
@@ -44,6 +46,8 @@ def serialize_card_fusions(recipes: List[Tuple[int, int]]) -> bytes:
 def decode_card_fusions(data: bytes, ptr: int) -> List[Tuple[int, int]]:
     """
     Decodes all (partner, result) pairs from a card's recipe list at ptr.
+    Duel_CheckFusion compares BOTH pairs of every 5-byte group, even when the count is odd, so the
+    extra half of an odd list is a real recipe and is returned too (verified against the game's code).
     """
     if ptr == 0 or ptr >= len(data):
         return []
@@ -66,12 +70,11 @@ def decode_card_fusions(data: bytes, ptr: int) -> List[Tuple[int, int]]:
         if 1 <= p1 <= TOTAL_CARDS and 1 <= r1 <= TOTAL_CARDS:
             recipes.append((p1, r1))
         cnt -= 1
-        if cnt > 0:
-            p2 = (((b0 >> 4) & 0x03) << 8) | b3
-            r2 = (((b0 >> 6) & 0x03) << 8) | b4
-            if 1 <= p2 <= TOTAL_CARDS and 1 <= r2 <= TOTAL_CARDS:
-                recipes.append((p2, r2))
-            cnt -= 1
+        p2 = (((b0 >> 4) & 0x03) << 8) | b3
+        r2 = (((b0 >> 6) & 0x03) << 8) | b4
+        if 1 <= p2 <= TOTAL_CARDS and 1 <= r2 <= TOTAL_CARDS:
+            recipes.append((p2, r2))
+        cnt -= 1
     return recipes
 
 
@@ -150,19 +153,17 @@ class FusionDatabase:
                 # Fusion 1
                 p1 = ((b0 & 0x03) << 8) | b1
                 r1 = (((b0 >> 2) & 0x03) << 8) | b2
-                if 1 <= p1 <= TOTAL_CARDS and 1 <= r1 <= TOTAL_CARDS:
-                    key = (min(card_a, p1), max(card_a, p1))
-                    self.fusions[key] = r1
+                # El juego solo mira la lista de min(a, b) y devuelve la PRIMERA coincidencia.
+                if card_a <= p1 <= TOTAL_CARDS and 1 <= r1 <= TOTAL_CARDS:
+                    self.fusions.setdefault((card_a, p1), r1)
                 count -= 1
 
                 # Fusion 2
-                if count > 0:
-                    p2 = (((b0 >> 4) & 0x03) << 8) | b3
-                    r2 = (((b0 >> 6) & 0x03) << 8) | b4
-                    if 1 <= p2 <= TOTAL_CARDS and 1 <= r2 <= TOTAL_CARDS:
-                        key = (min(card_a, p2), max(card_a, p2))
-                        self.fusions[key] = r2
-                    count -= 1
+                p2 = (((b0 >> 4) & 0x03) << 8) | b3
+                r2 = (((b0 >> 6) & 0x03) << 8) | b4
+                if card_a <= p2 <= TOTAL_CARDS and 1 <= r2 <= TOTAL_CARDS:
+                    self.fusions.setdefault((card_a, p2), r2)
+                count -= 1
 
     def get_result(self, card_a: int, card_b: int) -> Optional[int]:
         key = (min(card_a, card_b), max(card_a, card_b))
@@ -188,7 +189,7 @@ class FusionDatabase:
         partner = max(card_a, card_b)
         modified = 0
 
-        for target_card, part in [(host, partner), (partner, host)]:
+        for target_card, part in [(host, partner)]:   # el juego solo lee la lista de min(a, b)
             if target_card * 2 + 2 > len(self.raw_table):
                 continue
             ptr = struct.unpack_from('<H', self.raw_table, target_card * 2)[0]
@@ -214,15 +215,14 @@ class FusionDatabase:
                     self.raw_table[pos + 2] = new_b2
                     modified += 1
                 count -= 1
-                if count > 0:
-                    p2 = (((b0 >> 4) & 0x03) << 8) | b3
-                    if p2 == part:
-                        new_b0 = (b0 & ~(0x03 << 6)) | (((new_result >> 8) & 0x03) << 6)
-                        new_b4 = new_result & 0xFF
-                        self.raw_table[pos] = new_b0
-                        self.raw_table[pos + 4] = new_b4
-                        modified += 1
-                    count -= 1
+                p2 = (((b0 >> 4) & 0x03) << 8) | b3
+                if p2 == part:
+                    new_b0 = (b0 & ~(0x03 << 6)) | (((new_result >> 8) & 0x03) << 6)
+                    new_b4 = new_result & 0xFF
+                    self.raw_table[pos] = new_b0
+                    self.raw_table[pos + 4] = new_b4
+                    modified += 1
+                count -= 1
                 pos += 5
 
         key = (host, partner)
@@ -295,14 +295,13 @@ class FusionDatabase:
                     self.raw_table[cur + 2] = result & 0xFF
                     return True
                 c -= 1
-                if c > 0:
-                    p2 = (((b0 >> 4) & 0x03) << 8) | b3
-                    if p2 == partner:
-                        new_b0 = (b0 & ~(0x03 << 6)) | (((result >> 8) & 0x03) << 6)
-                        self.raw_table[cur] = new_b0
-                        self.raw_table[cur + 4] = result & 0xFF
-                        return True
-                    c -= 1
+                p2 = (((b0 >> 4) & 0x03) << 8) | b3
+                if p2 == partner:
+                    new_b0 = (b0 & ~(0x03 << 6)) | (((result >> 8) & 0x03) << 6)
+                    self.raw_table[cur] = new_b0
+                    self.raw_table[cur + 4] = result & 0xFF
+                    return True
+                c -= 1
                 cur += 5
 
             # 2. Check for a deleted slot (partner == 0) within current chunks
@@ -318,15 +317,14 @@ class FusionDatabase:
                     self.raw_table[cur + 2] = result & 0xFF
                     return True
                 c -= 1
-                if c > 0:
-                    p2 = (((b0 >> 4) & 0x03) << 8) | b3
-                    if p2 == 0:
-                        new_b0 = (b0 & ~0xF0) | (((partner >> 8) & 0x03) << 4) | (((result >> 8) & 0x03) << 6)
-                        self.raw_table[cur] = new_b0
-                        self.raw_table[cur + 3] = partner & 0xFF
-                        self.raw_table[cur + 4] = result & 0xFF
-                        return True
-                    c -= 1
+                p2 = (((b0 >> 4) & 0x03) << 8) | b3
+                if p2 == 0:
+                    new_b0 = (b0 & ~0xF0) | (((partner >> 8) & 0x03) << 4) | (((result >> 8) & 0x03) << 6)
+                    self.raw_table[cur] = new_b0
+                    self.raw_table[cur + 3] = partner & 0xFF
+                    self.raw_table[cur + 4] = result & 0xFF
+                    return True
+                c -= 1
                 cur += 5
 
             # If no existing/deleted slot, unpack all current recipes to serialize into new gap
@@ -396,14 +394,13 @@ class FusionDatabase:
                     self.raw_table[pos + 1] = 0
                     self.raw_table[pos + 2] = 0
                 count -= 1
-                if count > 0:
-                    p2 = (((b0 >> 4) & 0x03) << 8) | b3
-                    if p2 == partner:
-                        b0 = b0 & ~0xF0
-                        self.raw_table[pos] = b0
-                        self.raw_table[pos + 3] = 0
-                        self.raw_table[pos + 4] = 0
-                    count -= 1
+                p2 = (((b0 >> 4) & 0x03) << 8) | b3
+                if p2 == partner:
+                    b0 = b0 & ~0xF0
+                    self.raw_table[pos] = b0
+                    self.raw_table[pos + 3] = 0
+                    self.raw_table[pos + 4] = 0
+                count -= 1
                 pos += 5
         return True
 

@@ -42,7 +42,11 @@ SLUS_NAMES_MAX_OFFSET = 0x1C9800         # 0x1C9800 is hard ceiling: font textur
 SLUS_DESCRIPTIONS_PTRS_OFFSET = 0x1B0A02 # 722 * 2 bytes = 1444 bytes (pointer table)
 SLUS_DESCRIPTIONS_BASE = 0x1B0800        # Base address for relative pointers
 SLUS_DESCRIPTIONS_FIRST_TEXT = 0x1B11F5  # Offset of first description string
-SLUS_DESCRIPTIONS_MAX_OFFSET = 0x1C4800  # End of text area before next code section
+# Teto de las descripciones: 0x1C0800 = RAM 0x801D0000. A partir de ahí el juego guarda variables de runtime (p. ej. el contador
+# del baúl en 0x801D0200; 31 referencias de código en esa franja) y el puntero de 16 bits relativo a 0x1B0800 tampoco llega más lejos.
+# El texto vanilla termina en 0x1BDD9E; hasta el teto el SLUS es cero y ningún código lo referencia.
+SLUS_DESCRIPTIONS_MAX_OFFSET = 0x1C0800
+SLUS_DESCRIPTIONS_VANILLA_END = 0x1BDD9E  # fin del texto vanilla: pasarse de aquí usa memoria que el vanilla deja en cero
 WA_PASSWORDS_OFFSET = 0x0FB9808          # 722 * 8 bytes = 5776 bytes
 TOTAL_CARDS = 722
 
@@ -185,6 +189,8 @@ class Card:
         self.atk = atk
         self.def_ = def_
         self.type_id = max(0, min(23, type_id))
+        # Tipo con el que se cargó de la ISO/mod: cambiarlo está bloqueado (ver core.validation).
+        self.base_type_id = self.type_id
         self.gs1 = max(0, min(10, gs1))
         self.gs2 = max(0, min(10, gs2))
         self.password = password.zfill(8)[:8]
@@ -288,6 +294,8 @@ class CardDatabase:
         self.raw_name_prefixes: Dict[int, bytes] = {}
         self.raw_names_ptrs: List[int] = []
         self.tail_names_data: bytes = b""
+        self.last_save_issues: List[Dict] = []
+        self.last_text_usage: Dict[str, int] = {}
         self.orig_card_names_len: int = 0x1C92CD - SLUS_NAMES_OFFSET
 
     def get(self, card_id: int) -> Optional[Card]:
@@ -347,7 +355,13 @@ class CardDatabase:
         return len(self.cards)
 
     def save_to_exe_and_wa(self, exe_bytes: bytearray, wa_bytes: bytearray):
-        """Serializes current in-memory card names, stats, costs, passwords, and descriptions back into the binaries."""
+        """Serializes current in-memory card names, stats, costs, passwords, and descriptions back into the binaries.
+
+        Todo lo que no cabe se anota en `self.last_save_issues` (lista de dicts con `kind`, `card_id`, `msg`);
+        nada se descarta sin dejar rastro. `self.last_text_usage` guarda el uso de espacio de descripciones.
+        """
+        self.last_save_issues = []
+        self.last_text_usage = {}
         for i in range(TOTAL_CARDS):
             card_id = i + 1
             card = self.cards.get(card_id)
@@ -367,17 +381,25 @@ class CardDatabase:
         # 3. Update descriptions in SLUS_014.11
         if len(exe_bytes) >= SLUS_DESCRIPTIONS_MAX_OFFSET:
             cur_offset = SLUS_DESCRIPTIONS_FIRST_TEXT
+            desc_needed = 0
             for i in range(TOTAL_CARDS):
                 card_id = i + 1
                 c = self.cards.get(card_id)
                 desc_text = c.description if c else ""
                 encoded = encode_description(desc_text)
+                desc_needed += len(encoded)
                 if cur_offset + len(encoded) >= SLUS_DESCRIPTIONS_MAX_OFFSET:
+                    self.last_save_issues.append({
+                        "kind": "description_overflow", "card_id": card_id,
+                        "msg": f"#{card_id:03d}: las descripciones ya no caben en el espacio de textos del SLUS (tope 0x{SLUS_DESCRIPTIONS_MAX_OFFSET:X}, más allá están las variables del juego); esta quedaría VACÍA en la ISO."})
                     encoded = bytes([0xFF])
                 ptr_val = cur_offset - SLUS_DESCRIPTIONS_BASE
                 struct.pack_into("<H", exe_bytes, SLUS_DESCRIPTIONS_PTRS_OFFSET + i * 2, ptr_val)
                 exe_bytes[cur_offset : cur_offset + len(encoded)] = encoded
                 cur_offset += len(encoded)
+            self.last_text_usage = {"desc_needed": desc_needed,
+                                    "desc_capacity": SLUS_DESCRIPTIONS_MAX_OFFSET - SLUS_DESCRIPTIONS_FIRST_TEXT,
+                                    "desc_vanilla_capacity": SLUS_DESCRIPTIONS_VANILLA_END - SLUS_DESCRIPTIONS_FIRST_TEXT}
             # Zero-pad remaining area up to the original padding boundary
             if cur_offset < 0x1BDD9E:
                 exe_bytes[cur_offset : 0x1BDD9E] = b"\x00" * (0x1BDD9E - cur_offset)
@@ -395,7 +417,7 @@ class CardDatabase:
                     is_extended_layout = True
 
             if is_extended_layout:
-                # Extended/Dream Mod layout:
+                # Extended-mod layout:
                 # Cards 1..721 in 0x1C6801..location_boundary (0x1C959A)
                 # Locations (848..863) at 0x1C959A are preserved untouched
                 # Card 722 is at 0x1C9A00
@@ -412,6 +434,10 @@ class CardDatabase:
                 if SLUS_NAMES_OFFSET + len(names_buf) <= loc_boundary:
                     exe_bytes[SLUS_NAMES_OFFSET : SLUS_NAMES_OFFSET + len(names_buf)] = names_buf
                     exe_bytes[SLUS_NAMES_OFFSET + len(names_buf) : loc_boundary] = b"\x00" * (loc_boundary - (SLUS_NAMES_OFFSET + len(names_buf)))
+                else:
+                    self.last_save_issues.append({
+                        "kind": "names_overflow", "card_id": 0,
+                        "msg": f"Los nombres de cartas ocupan {len(names_buf)} bytes y el espacio es {loc_boundary - SLUS_NAMES_OFFSET}: NO se escribirían nombres (la tabla de punteros quedaría apuntando a texto viejo)."})
 
                 # Write Card 722 at 0x1C9A00
                 c722 = self.cards.get(722)
@@ -423,6 +449,10 @@ class CardDatabase:
                 if 0x1C9A00 + len(c722_bytes) <= type_boundary:
                     exe_bytes[0x1C9A00 : 0x1C9A00 + len(c722_bytes)] = c722_bytes
                     exe_bytes[0x1C9A00 + len(c722_bytes) : type_boundary] = b"\x00" * (type_boundary - (0x1C9A00 + len(c722_bytes)))
+                else:
+                    self.last_save_issues.append({
+                        "kind": "names_overflow", "card_id": 722,
+                        "msg": "#722: el nombre no cabe en su espacio y NO se escribiría."})
 
             else:
                 # Standard Vanilla layout:
@@ -437,7 +467,13 @@ class CardDatabase:
                     names_buf.extend(encode_card_name(cname, font_prefix=prefix))
 
                 orig_tail_start = (SLUS_STRING_TABLE_BASE + self.raw_names_ptrs[768]) if (len(self.raw_names_ptrs) > 768 and self.raw_names_ptrs[768] not in (0, 0x6000)) else 0x1C92CE
-                tail_data = self.tail_names_data if self.tail_names_data else bytes(exe_bytes[orig_tail_start : 0x1C96AC])
+                # La vanilla deja 0xFF extra tras el último nombre (relleno). Si los nombres no cambiaron
+                # de tamaño, conserva ese relleno para no desplazar el bloque de textos finales.
+                _slack = orig_tail_start - (SLUS_NAMES_OFFSET + len(names_buf))
+                if 0 < _slack <= 8 and all(b == 0xFF for b in exe_bytes[SLUS_NAMES_OFFSET + len(names_buf) : orig_tail_start]):
+                    names_buf.extend(b"\xFF" * _slack)
+
+                tail_data = self.tail_names_data if self.tail_names_data else bytes(exe_bytes[orig_tail_start : 0x1C96AF])
                 new_tail_start = SLUS_NAMES_OFFSET + len(names_buf)
                 delta = new_tail_start - orig_tail_start
 
@@ -451,11 +487,28 @@ class CardDatabase:
                     exe_bytes[new_tail_start : new_tail_start + len(tail_data)] = tail_data
                     if new_tail_start + len(tail_data) < SLUS_NAMES_MAX_OFFSET:
                         exe_bytes[new_tail_start + len(tail_data) : SLUS_NAMES_MAX_OFFSET] = b"\x00" * (SLUS_NAMES_MAX_OFFSET - (new_tail_start + len(tail_data)))
+                else:
+                    self.last_save_issues.append({
+                        "kind": "names_overflow", "card_id": 0,
+                        "msg": f"Nombres + textos finales ocupan {new_tail_start + len(tail_data) - SLUS_NAMES_OFFSET} bytes y el límite es {SLUS_NAMES_MAX_OFFSET - SLUS_NAMES_OFFSET}: NO se escribirían nombres."})
 
             # Update pointer table at 0x1C6000
             if len(exe_bytes) >= SLUS_NAMES_PTRS_OFFSET + 2048:
                 for i in range(1024):
                     struct.pack_into("<H", exe_bytes, SLUS_NAMES_PTRS_OFFSET + i * 2, new_ptrs[i])
+
+    def check_text_capacity(self) -> List[Dict]:
+        """Simula el guardado de textos sobre un SLUS en blanco y devuelve los problemas de espacio
+        (descripciones/nombres que no caben). No modifica la base de datos. Sirve para avisar mientras
+        se edita y antes de compilar."""
+        scratch_exe = bytearray(SLUS_NAMES_MAX_OFFSET + 0x1000)
+        scratch_wa = bytearray(WA_PASSWORDS_OFFSET + TOTAL_CARDS * 8)
+        saved = (getattr(self, "last_save_issues", []), getattr(self, "last_text_usage", {}))
+        try:
+            self.save_to_exe_and_wa(scratch_exe, scratch_wa)
+            return list(self.last_save_issues)
+        finally:
+            self.last_save_issues, self.last_text_usage = saved[0], saved[1]
 
     def import_cards_from_mod(self, mod_exe_bytes: bytes, mod_wa_bytes: bytes):
         """Copies all stats, passwords, costs, descriptions, and names from another mod's binaries into this database."""
@@ -467,6 +520,7 @@ class CardDatabase:
                 self.cards[card_id].atk = mod_card.atk
                 self.cards[card_id].def_ = mod_card.def_
                 self.cards[card_id].type_id = mod_card.type_id
+                self.cards[card_id].base_type_id = mod_card.type_id
                 self.cards[card_id].gs1 = mod_card.gs1
                 self.cards[card_id].gs2 = mod_card.gs2
                 self.cards[card_id].password = mod_card.password
@@ -511,7 +565,12 @@ class CardDatabase:
 
         orig_tail_start = (SLUS_STRING_TABLE_BASE + self.raw_names_ptrs[768]) if len(self.raw_names_ptrs) > 768 else 0x1C92CE
         if orig_tail_start < 0x1C9800:
-            self.tail_names_data = exe_bytes[orig_tail_start : 0x1C96AC]
+            # Hasta el último byte distinto de cero antes de 0x1C9800 (la vanilla termina en
+            # "00 FD 80 8E" en 0x1C96AC..0x1C96AF; cortar en 0x1C96AC perdía 3 bytes).
+            _end = SLUS_NAMES_MAX_OFFSET
+            while _end > orig_tail_start and exe_bytes[_end - 1] == 0:
+                _end -= 1
+            self.tail_names_data = exe_bytes[orig_tail_start : _end]
             self.orig_card_names_len = orig_tail_start - SLUS_NAMES_OFFSET
         else:
             self.tail_names_data = b""

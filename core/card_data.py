@@ -40,23 +40,25 @@ CARD_TYPES_ES = [
     "Roca", "Planta", "Mágica", "Trampa", "Ritual", "Equipo"
 ]
 
+# Index = raw Guardian Star id stored in the card stats (verified against
+# sg4e/YGOFM-gamedata: e.g. Blue-Eyes White Dragon is raw 8 + 1 = Sun + Mars).
 GUARDIAN_STARS = [
     "None",      # 0
-    "Sun",       # 1
-    "Mercury",   # 2
-    "Venus",     # 3
-    "Moon",      # 4
-    "Mars",      # 5
-    "Jupiter",   # 6
-    "Saturn",    # 7
-    "Uranus",    # 8
-    "Pluto",     # 9
-    "Neptune"    # 10
+    "Mars",      # 1
+    "Jupiter",   # 2
+    "Saturn",    # 3
+    "Uranus",    # 4
+    "Pluto",     # 5
+    "Neptune",   # 6
+    "Mercury",   # 7
+    "Sun",       # 8
+    "Moon",      # 9
+    "Venus"      # 10
 ]
 
 GUARDIAN_STARS_ES = [
-    "Ninguna", "Sol", "Mercurio", "Venus", "Luna", "Marte",
-    "Júpiter", "Saturno", "Urano", "Plutón", "Neptuno"
+    "Ninguna", "Marte", "Júpiter", "Saturno", "Urano", "Plutón",
+    "Neptuno", "Mercurio", "Sol", "Luna", "Venus"
 ]
 
 OPPONENT_NAMES = [

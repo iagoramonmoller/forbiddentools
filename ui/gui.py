@@ -5,6 +5,7 @@ with real-time filtering, 1-click mod asset import, and verified Mode 2 Form 1 I
 """
 
 import os
+import re
 import sys
 import threading
 import tkinter as tk
@@ -15,7 +16,7 @@ from core.cdrom import PS1DiscImage
 from core.cards import Card, CardDatabase
 from core.fusions import FusionDatabase
 from core.decks import DeckDatabase, DuelistDeck
-from core.drops import DropDatabase, POOL_NAMES, POOL_TARGET_SUM, RANK_INFO, DuelistDrops
+from core.drops import DropDatabase, POOL_NAMES, POOL_TARGET_SUM, RANK_INFO, DuelistDrops, DECK_POOL_NAME
 from core.starter_deck import StarterDeckDatabase, STARTER_DECK_SLOTS
 from core.card_graphics import CardGraphicsDatabase
 from core.card_renderer import (
@@ -24,11 +25,18 @@ from core.card_renderer import (
     GUARDIAN_STAR_DATA, DEFAULT_GUARDIAN_STAR_DATA,
     apply_frame_preset, reset_frame_colors
 )
+from core.validation import (collect_export_errors, format_issues, ExportIssue, card_value_problems, duplicate_passwords,
+                             password_problem, unsupported_chars, text_letters, NAME_MAX_LETTERS, DESC_MAX_LETTERS)
 from core.builder import DiscRecompiler
+from ui.title_tab import TitleScreenTab
+from ui.project_actions import ProjectActions
+from core.changelog import take_snapshot, snapshot_from_iso, render_pre_changelog
+from core import restore as restore_core
+from core.gte_tables import atan_table_is_vanilla, atan_table_diff_bytes
 from core.card_data import CARD_TYPES, GUARDIAN_STARS, CARD_NAMES, OPPONENT_NAMES, get_card_name
 from core.field_spells import (
     FieldSpellDatabase, FieldSpellData, DEFAULT_FIELD_COLORS,
-    FIELD_PRESETS, FIELD_METADATA, ARENA_WA_OFFSETS, ARENA_STRIDE
+    FIELD_PRESETS, FIELD_METADATA
 )
 from core.duel_board_renderer import DuelBoardRenderer
 
@@ -117,6 +125,97 @@ class ToolTip:
             self.tip_window = None
 
 
+_NUM_RE = re.compile(r"^\s*[#+-]?(\d[\d,]*(?:\.\d+)?)\s*(?:%|copias)?\s*$")
+_PAIR_RE = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")
+_IDNAME_RE = re.compile(r"^\s*#\d+\s+(.*)$")
+_EMPTY_VALUES = ("", "—", "-", "---", "--")
+
+
+def _sort_column_values(values, reverse):
+    """
+    Devuelve los índices ordenados de `values` (lista de str).
+    Numérico si todas las celdas con valor son números (admite '#', ',', '%');
+    'ATK / DEF' ordena por (ATK, DEF); '#053 Nombre' ordena por el nombre;
+    el resto, A-Z sin distinguir mayúsculas. Las celdas vacías van siempre al final.
+    """
+    cells = [str(v).strip() for v in values]
+    filled = [i for i, c in enumerate(cells) if c not in _EMPTY_VALUES]
+    empty = [i for i, c in enumerate(cells) if c in _EMPTY_VALUES]
+
+    def all_match(rx):
+        return bool(filled) and all(rx.match(cells[i]) for i in filled)
+
+    if all_match(_NUM_RE):
+        key = lambda i: float(_NUM_RE.match(cells[i]).group(1).replace(",", ""))
+    elif all_match(_PAIR_RE):
+        key = lambda i: tuple(int(x) for x in _PAIR_RE.match(cells[i]).groups())
+    elif all_match(_IDNAME_RE):
+        key = lambda i: _IDNAME_RE.match(cells[i]).group(1).casefold()
+    else:
+        key = lambda i: cells[i].casefold()
+    return sorted(filled, key=key, reverse=reverse) + empty
+
+
+class SortableTreeview(ttk.Treeview):
+    """
+    Treeview con ordenación por clic en cabecera (alterna ascendente/descendente).
+    El orden elegido se reaplica solo cuando la tabla se vuelve a rellenar.
+    """
+
+    def __init__(self, master=None, **kw):
+        super().__init__(master, **kw)
+        self._base_text = {}
+        self._sort_col = None
+        self._sort_reverse = False
+        self._sort_pending = False
+
+    def heading(self, column, option=None, **kw):
+        if option is None and "text" in kw and "command" not in kw and kw["text"] not in ("", "➔"):
+            self._base_text[column] = kw["text"]
+            kw["command"] = lambda c=column: self.sort_by(c)
+        return super().heading(column, option, **kw)
+
+    def insert(self, parent, index, iid=None, **kw):
+        res = super().insert(parent, index, iid, **kw)
+        if self._sort_col and not self._sort_pending:
+            self._sort_pending = True
+            self.after_idle(self._resort)
+        return res
+
+    def sort_by(self, column):
+        if self._sort_col == column:
+            self._sort_reverse = not self._sort_reverse
+        else:
+            self._sort_col, self._sort_reverse = column, False
+        self._apply_sort()
+        self._update_arrows()
+
+    def _resort(self):
+        self._sort_pending = False
+        try:
+            self._apply_sort()
+        except tk.TclError:
+            pass
+
+    def _apply_sort(self):
+        if not self._sort_col:
+            return
+        items = list(self.get_children(""))
+        if len(items) < 2:
+            return
+        col = self._sort_col
+        values = [self.set(i, col) for i in items]
+        order = _sort_column_values(values, self._sort_reverse)
+        self.set_children("", *[items[i] for i in order])
+
+    def _update_arrows(self):
+        for col, base in self._base_text.items():
+            arrow = ""
+            if col == self._sort_col:
+                arrow = "  ▼" if self._sort_reverse else "  ▲"
+            super().heading(col, text=base + arrow)
+
+
 class ROMSuiteGUI(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -133,9 +232,13 @@ class ROMSuiteGUI(tk.Tk):
         self.starter_deck_db = StarterDeckDatabase()
         self.graphics_db = CardGraphicsDatabase()
         self.base_iso_path = ""
-        self.ref_express_path = r"C:\Users\zeus_\Downloads\VanillaExpress.iso"
-        if not os.path.isfile(self.ref_express_path):
-            self.ref_express_path = ""
+        self.baseline_snapshot = None  # estado al cargar la ISO; base del changelog
+        self.original_snapshot = None  # ISO original SLUS-01411 (se carga a mano en cada sesión)
+        self.original_iso_name = ""
+        self.restore_atan_table = False  # restaurar tabla atan vanilla al compilar
+        self._restore_menus = []         # menús «Restaurar originales» (uno por pestaña)
+        self._restore_undo = None        # última restauración (para deshacer)
+        self.restore_events = []         # restauraciones hechas en esta sesión (van al changelog)
 
         # UI State variables
         self.base_path_var = tk.StringVar(value="")
@@ -199,13 +302,28 @@ class ROMSuiteGUI(tk.Tk):
         self.reverse_rank_filter_var = tk.StringVar(value="Todos los rangos")
         self.reverse_results_count_var = tk.StringVar(value="Coincidencias: 0")
 
+        # Cartas ausentes en drops (sub-pestaña 3)
+        self.missing_search_var = tk.StringVar(value="")
+        self.missing_type_var = tk.StringVar(value="Todos los tipos")
+        self.missing_buy_var = tk.StringVar(value="Todas")
+        self.missing_weight_var = tk.StringVar(value="16")
+        self.missing_pool_vars = {p: tk.BooleanVar(value=True) for p in POOL_NAMES}
+        self.missing_count_var = tk.StringVar(value="Cartas sin drop: 0")
+        self.missing_preview_var = tk.StringVar(value="")
+
         # Engine settings
-        self.drop_multiplier_var = tk.StringVar(value="100")
-        self.fast_exit_var = tk.BooleanVar(value=False)
-        self.trunk_deposit_var = tk.BooleanVar(value=True)
-        self.preserve_ai_var = tk.BooleanVar(value=True)
-        self.import_cpu_ai_var = tk.BooleanVar(value=True)
-        self.imported_mod_path = r"C:\Users\zeus_\Downloads\Yu-Gi-Oh FM  Dream Vanilla 15x.iso" if os.path.isfile(r"C:\Users\zeus_\Downloads\Yu-Gi-Oh FM  Dream Vanilla 15x.iso") else ""
+        self.drop_multiplier_var = tk.StringVar(value="1")   # x1 = juego original (no se instala el motor)
+        self.text_capacity_var = tk.StringVar(value="")
+        self._text_capacity_job = None
+        self.import_cpu_ai_var = tk.BooleanVar(value=False)
+        self.imported_mod_path = ""
+        self.engine_mode_var = tk.StringVar(value="suite")      # solo "suite" (x1-x100); el motor X5 original ya no se ofrece
+        self.remove_engine_var = tk.BooleanVar(value=False)     # quitar el motor de la base (vuelve al juego original)
+        self.starchip_bonus_var = tk.StringVar(value="0")       # ZONA DE PELIGRO: parche de código
+        self.allow_8bit_var = tk.BooleanVar(value=False)        # ZONA DE PELIGRO: pools de drop de 8 bits
+        self.export_errors = []
+        self.export_banner_var = tk.StringVar(value="")
+        self._compiling = False
 
         # Card inspector variables
         self.curr_card_id_var = tk.StringVar(value="#---")
@@ -223,19 +341,7 @@ class ROMSuiteGUI(tk.Tk):
         self._setup_styles()
         self._build_ui()
 
-        # Auto-cargar Dream Mod como base por defecto (contiene IA completa)
-        # Vanilla Express se usa solo como referencia para drop/victoria.
-        dream_default = r"C:\Users\zeus_\Downloads\Yu-Gi-Oh FM  Dream Vanilla 15x.iso"
-        vanilla_default = r"C:\Users\zeus_\Downloads\VanillaExpress.iso"
-
-        if os.path.isfile(dream_default):
-            self.base_path_var.set(dream_default)
-            self.iso_badge_var.set(f"📁 [ROM]: {os.path.basename(dream_default)}")
-            self._async_load_base_iso(dream_default)
-        elif os.path.isfile(vanilla_default):
-            self.base_path_var.set(vanilla_default)
-            self.iso_badge_var.set(f"📁 [ROM]: {os.path.basename(vanilla_default)}")
-            self._async_load_base_iso(vanilla_default)
+        # (Sin carga automática de ISO: ya no hay rutas fijas; la base se elige a mano o con un proyecto .fmproj.)
 
     def _setup_styles(self):
         self.style = ttk.Style(self)
@@ -311,6 +417,16 @@ class ROMSuiteGUI(tk.Tk):
         open_btn = ttk.Button(top_row, text="📂 Cargar ROM / Mod", command=self._on_browse_base_iso)
         open_btn.pack(side=tk.LEFT, padx=3)
 
+        # Original (vanilla) reference for the changelog
+        orig_btn = ttk.Button(top_row, text="📜 Cargar ISO Original", command=self._on_load_original_iso)
+        orig_btn.pack(side=tk.LEFT, padx=3)
+        self.orig_tooltip = ToolTip(orig_btn, lambda: (
+            f"Referencia cargada: {self.original_iso_name}" if self.original_snapshot is not None
+            else "Carga la ISO vanilla (SLUS-01411) para que el changelog compare contra el juego original.\nNo se guarda: hay que cargarla en cada sesión."))
+
+        # Proyecto (.fmproj): salvar / abrir / extraer de ISO (lógica en core/project.py)
+        self.project_actions = ProjectActions(self, top_row)
+
         # Rank Guide Button
         guide_btn = ttk.Button(top_row, text="📖 Guía Ranks", command=self._show_rank_guide_dialog)
         guide_btn.pack(side=tk.LEFT, padx=3)
@@ -325,6 +441,9 @@ class ROMSuiteGUI(tk.Tk):
         self.compile_btn.pack(side=tk.RIGHT, padx=4)
 
         # 2. Main Tabs Notebook
+        self.export_banner = tk.Label(
+            self, textvariable=self.export_banner_var, anchor="w", justify=tk.LEFT, wraplength=1100,
+            font=("Segoe UI", 9, "bold"), fg="#FFFFFF", bg="#9B1C1C", padx=10, pady=5)
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill=tk.BOTH, expand=True, padx=14, pady=6)
 
@@ -336,7 +455,10 @@ class ROMSuiteGUI(tk.Tk):
         self._build_fields_tab()
         self._build_colors_tab()
         self._build_engine_tab()
+        self.title_tab = TitleScreenTab(self)   # pestaña «Tela inicial»
         self._build_logs_tab()
+        self._build_precl_tab()
+        self._build_danger_tab()
 
         # 3. Bottom Recompile & Status Bar
         bottom_frame = ttk.Frame(self)
@@ -353,6 +475,7 @@ class ROMSuiteGUI(tk.Tk):
             bg="#1E1E24"
         )
         self.status_lbl.pack(side=tk.LEFT, anchor="w", fill=tk.X, expand=True)
+        self.after(800, self._export_check_loop)
 
     def _build_cards_tab(self):
         tab = ttk.Frame(self.notebook)
@@ -373,6 +496,7 @@ class ROMSuiteGUI(tk.Tk):
         type_combo.bind("<<ComboboxSelected>>", lambda e: self._filter_cards_tree())
 
         ttk.Label(bar, textvariable=self.cards_count_var, foreground="#00D2FF").pack(side=tk.RIGHT, padx=8)
+        self._add_restore_menu(bar, "cards", [("Restaurar cartas seleccionadas…", self._restore_sel_cards)])
 
         # Main splitter (Tree on left, Editor on right)
         paned = ttk.PanedWindow(tab, orient=tk.HORIZONTAL)
@@ -382,8 +506,8 @@ class ROMSuiteGUI(tk.Tk):
         tree_frame = ttk.Frame(paned)
         paned.add(tree_frame, weight=3)
 
-        cols = ("id", "name", "atk", "def", "type", "gs1", "gs2", "cost")
-        self.cards_tree = ttk.Treeview(tree_frame, columns=cols, show="headings", selectmode="browse")
+        cols = ("id", "name", "atk", "def", "type", "gs1", "gs2", "cost", "password")
+        self.cards_tree = SortableTreeview(tree_frame, columns=cols, show="headings", selectmode="extended")
         self.cards_tree.heading("id", text="ID")
         self.cards_tree.heading("name", text="Nombre de Carta")
         self.cards_tree.heading("atk", text="ATK")
@@ -392,6 +516,7 @@ class ROMSuiteGUI(tk.Tk):
         self.cards_tree.heading("gs1", text="Estrella 1")
         self.cards_tree.heading("gs2", text="Estrella 2")
         self.cards_tree.heading("cost", text="Coste")
+        self.cards_tree.heading("password", text="Password")
 
         self.cards_tree.column("id", width=48, anchor="center")
         self.cards_tree.column("name", width=180, anchor="w")
@@ -401,12 +526,15 @@ class ROMSuiteGUI(tk.Tk):
         self.cards_tree.column("gs1", width=75, anchor="center")
         self.cards_tree.column("gs2", width=75, anchor="center")
         self.cards_tree.column("cost", width=75, anchor="center")
+        self.cards_tree.column("password", width=90, anchor="center")
 
         tree_scroll = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=self.cards_tree.yview)
         self.cards_tree.configure(yscrollcommand=tree_scroll.set)
         self.cards_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         tree_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self.cards_tree.bind("<<TreeviewSelect>>", self._on_card_selected)
+        self.cards_tree.bind("<Button-3>", self._on_cards_tree_right_click)
+        self.cards_tree.bind("<Control-a>", lambda e: (self.cards_tree.selection_set(self.cards_tree.get_children()), "break")[1])
 
         # Right: Card Inspector & Visual Card Representation
         edit_frame = ttk.LabelFrame(paned, text=" Inspector, Editor y Representación Gráfica ")
@@ -430,6 +558,8 @@ class ROMSuiteGUI(tk.Tk):
         ttk.Label(name_row, text="Nombre:").pack(side=tk.LEFT, padx=(0, 4))
         self.card_name_entry = ttk.Entry(name_row, textvariable=self.curr_name_var, font=("Segoe UI", 9, "bold"), width=24)
         self.card_name_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(2, 0))
+        self.name_count_lbl = tk.Label(name_row, text="", font=("Segoe UI", 8), fg="#A0A0A0", bg="#1E1E24")
+        self.name_count_lbl.pack(side=tk.LEFT, padx=(6, 0))
         self.card_name_entry.bind("<KeyRelease>", lambda e: self._render_current_card_from_ui())
 
         # ATK / DEF Row
@@ -448,8 +578,9 @@ class ROMSuiteGUI(tk.Tk):
         # Type Dropdown
         type_row = ttk.Frame(fields)
         type_row.pack(fill=tk.X, pady=5)
-        ttk.Label(type_row, text="Tipo:").pack(side=tk.LEFT)
-        cb_type = ttk.Combobox(type_row, textvariable=self.curr_type_var, values=CARD_TYPES, state="readonly", width=16)
+        ttk.Label(type_row, text="Tipo (solo lectura):").pack(side=tk.LEFT)
+        # Cambiar el tipo/clase queda bloqueado: los efectos y las tablas de equipo/ritual/trampa van por id de carta.
+        cb_type = ttk.Combobox(type_row, textvariable=self.curr_type_var, values=CARD_TYPES, state="disabled", width=16)
         cb_type.pack(side=tk.LEFT, padx=6)
         cb_type.bind("<<ComboboxSelected>>", lambda e: self._render_current_card_from_ui())
 
@@ -487,6 +618,8 @@ class ROMSuiteGUI(tk.Tk):
         ttk.Label(desc_lbl_row, text="📜 Descripción / Efecto (SLUS):").pack(side=tk.LEFT)
         gen_btn = ttk.Button(desc_lbl_row, text="⚡ Asistente de Efectos...", command=self._open_effect_generator_dialog)
         gen_btn.pack(side=tk.RIGHT)
+        self.desc_count_lbl = tk.Label(desc_lbl_row, text="", font=("Segoe UI", 8), fg="#A0A0A0", bg="#1E1E24")
+        self.desc_count_lbl.pack(side=tk.RIGHT, padx=(0, 8))
 
         desc_box_frame = ttk.Frame(fields)
         desc_box_frame.pack(fill=tk.X, pady=(0, 4))
@@ -498,6 +631,13 @@ class ROMSuiteGUI(tk.Tk):
         self.curr_desc_text.configure(yscrollcommand=desc_scroll.set)
         desc_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self.curr_desc_text.bind("<KeyRelease>", lambda e: self._on_desc_text_edited())
+        self.text_capacity_lbl = tk.Label(fields, textvariable=self.text_capacity_var, anchor="w", justify=tk.LEFT,
+                                          wraplength=420, font=("Segoe UI", 8), fg="#A0A0A0", bg="#1E1E24")
+        self.text_capacity_lbl.pack(fill=tk.X)
+        self.card_form_var = tk.StringVar(value="")
+        self.card_form_lbl = tk.Label(fields, textvariable=self.card_form_var, anchor="w", justify=tk.LEFT,
+                                      wraplength=420, font=("Segoe UI", 8, "bold"), fg="#FF5555", bg="#1E1E24")
+        self.card_form_lbl.pack(fill=tk.X)
 
         # Save Button
         save_card_btn = ttk.Button(fields, text="💾 Guardar Cambios en Carta", style="Action.TButton", command=self._on_save_card_changes)
@@ -541,8 +681,9 @@ class ROMSuiteGUI(tk.Tk):
 
         ttk.Label(bar, textvariable=self.fusions_count_var, foreground="#00D2FF").pack(side=tk.LEFT, padx=12)
 
-        clone_btn = ttk.Button(bar, text="📥 Importar Fusiones de Mod", style="Purple.TButton", command=self._on_import_mod_dialog)
+        clone_btn = ttk.Button(bar, text="📥 Importar MOD completo…", style="Purple.TButton", command=self._on_import_mod_dialog)
         clone_btn.pack(side=tk.RIGHT, padx=4)
+        self._add_restore_menu(bar, "fusions", [("Restaurar fusiones seleccionadas…", self._restore_sel_fusions)])
 
         # Action Buttons row for modifying and adding fusions
         act_bar = ttk.Frame(tab)
@@ -561,7 +702,7 @@ class ROMSuiteGUI(tk.Tk):
         paned.add(tree_frame, weight=3)
 
         f_cols = ("mat_a", "mat_b", "arrow", "result")
-        self.fusions_tree = ttk.Treeview(tree_frame, columns=f_cols, show="headings", selectmode="browse")
+        self.fusions_tree = SortableTreeview(tree_frame, columns=f_cols, show="headings", selectmode="browse")
         self.fusions_tree.heading("mat_a", text="Material A")
         self.fusions_tree.heading("mat_b", text="Material B")
         self.fusions_tree.heading("arrow", text="➔")
@@ -615,22 +756,21 @@ class ROMSuiteGUI(tk.Tk):
 
         # Active deck editor state
         self.active_deck: Optional[DuelistDeck] = None
-        self.opp_diff_var   = tk.StringVar(value="0")
         self.opp_name_var   = tk.StringVar(value="—")
-        self._deck_card_vars: list[tk.StringVar] = [tk.StringVar(value="0") for _ in range(40)]
 
         # Header bar
         bar = ttk.Frame(tab)
         bar.pack(fill=tk.X, padx=10, pady=8)
-        ttk.Label(bar, text="Selecciona un oponente para ver y editar su mazo de 40 cartas y su dificultad de IA.",
+        ttk.Label(bar, text="Selecciona un oponente para ver y editar su mazo (pool Deck de 2048 puntos) .",
                   foreground="#A0A0A0").pack(side=tk.LEFT)
 
         # Import from mod button
         import_opp_btn = ttk.Button(
-            bar, text="📥 Importar Mazos del Mod",
+            bar, text="📥 Importar Mazos del Mod (pool Deck)",
             style="Purple.TButton", command=self._on_import_opponents_mod
         )
         import_opp_btn.pack(side=tk.RIGHT, padx=4)
+        self._add_restore_menu(bar, "opponents", [("Restaurar el oponente seleccionado (mazo)…", self._restore_sel_opponent)])
 
         # Main horizontal panes
         paned = ttk.PanedWindow(tab, orient=tk.HORIZONTAL)
@@ -643,15 +783,13 @@ class ROMSuiteGUI(tk.Tk):
         ttk.Label(left_frame, text="Oponentes", foreground="#00D2FF",
                   font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(0, 4))
 
-        opp_cols = ("id", "name", "diff")
-        self.opp_tree = ttk.Treeview(left_frame, columns=opp_cols, show="headings",
+        opp_cols = ("id", "name")
+        self.opp_tree = SortableTreeview(left_frame, columns=opp_cols, show="headings",
                                      selectmode="browse")
         self.opp_tree.heading("id",   text="#")
         self.opp_tree.heading("name", text="Oponente")
-        self.opp_tree.heading("diff", text="Dif%")
         self.opp_tree.column("id",   width=32, anchor="center")
         self.opp_tree.column("name", width=160, anchor="w")
-        self.opp_tree.column("diff", width=44, anchor="center")
 
         opp_scroll = ttk.Scrollbar(left_frame, orient=tk.VERTICAL, command=self.opp_tree.yview)
         self.opp_tree.configure(yscrollcommand=opp_scroll.set)
@@ -666,9 +804,9 @@ class ROMSuiteGUI(tk.Tk):
         # AI Behavior Explanation Banner
         ai_banner = tk.Label(
             center_frame,
-            text="💡 ¿Por qué un CPU (ej. Simon Muran) usa cartas fuera de su mazo de 40 (como Mago Oscuro)?\n"
-                 "La IA de Forbidden Memories roba cartas dinámicamente y da recompensas desde su 'Pool de Invocación / Drop' (2048 pts),\n"
-                 "y realiza fusiones en mano según su nivel de dificultad. Revisa las sub-pestañas 'Pool de Invocación' y 'Fusiones'.",
+            text="💡 El mazo de cada CPU sale de su pool 'Deck' (2048 pts), de donde la IA arma sus 40 cartas.\n"
+                 "Es independiente de los drops (SA-POW / BCD / SA-TEC), que se editan en la pestaña 'Drops y Calificaciones'\n"
+                 "y NO cambian el mazo del oponente. Las fusiones del CPU salen de las cartas de su pool Deck.",
             font=("Segoe UI", 8),
             fg="#00D2FF",
             bg="#252532",
@@ -681,54 +819,16 @@ class ROMSuiteGUI(tk.Tk):
         self.opp_subnotebook = ttk.Notebook(center_frame)
         self.opp_subnotebook.pack(fill=tk.BOTH, expand=True)
 
-        # Subtab 1: Mazo Base Fijo (40 cartas)
-        subtab_deck = ttk.Frame(self.opp_subnotebook)
-        self.opp_subnotebook.add(subtab_deck, text=" 📋 Mazo Base (40 Cartas) ")
-
-        deck_canvas = tk.Canvas(subtab_deck, bg="#1E1E24", highlightthickness=0)
-        deck_scroll_y = ttk.Scrollbar(subtab_deck, orient=tk.VERTICAL, command=deck_canvas.yview)
-        deck_canvas.configure(yscrollcommand=deck_scroll_y.set)
-        deck_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        deck_scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
-
-        self._deck_inner = ttk.Frame(deck_canvas)
-        deck_canvas.create_window((0, 0), window=self._deck_inner, anchor="nw")
-        self._deck_inner.bind(
-            "<Configure>",
-            lambda e: deck_canvas.configure(scrollregion=deck_canvas.bbox("all"))
-        )
-
-        # Build 40 card-slot rows (label + ID entry + name label)
-        self._deck_card_name_vars: list[tk.StringVar] = [tk.StringVar(value="—") for _ in range(40)]
-        for slot in range(40):
-            row = ttk.Frame(self._deck_inner)
-            row.pack(fill=tk.X, padx=8, pady=2)
-            tk.Label(row, text=f"{slot+1:02d}.", width=3,
-                     font=("Segoe UI", 8), fg="#777", bg="#1E1E24").pack(side=tk.LEFT)
-            var = self._deck_card_vars[slot]
-            entry = ttk.Entry(row, textvariable=var, width=6, font=("Consolas", 9))
-            entry.pack(side=tk.LEFT, padx=(2, 6))
-            entry.bind("<FocusOut>", lambda e, s=slot: self._on_deck_card_changed(s))
-            entry.bind("<Return>",   lambda e, s=slot: self._on_deck_card_changed(s))
-            entry.bind("<FocusIn>",  lambda e, s=slot: self._preview_deck_slot(s))
-            entry.bind("<Button-1>", lambda e, s=slot: self._preview_deck_slot(s))
-            name_lbl = tk.Label(row, textvariable=self._deck_card_name_vars[slot],
-                                font=("Segoe UI", 8), fg="#C0C0C0", bg="#1E1E24", anchor="w")
-            name_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
-            name_lbl.bind("<Button-1>", lambda e, s=slot: self._preview_deck_slot(s))
-            row.bind("<Button-1>", lambda e, s=slot: self._preview_deck_slot(s))
-
-        # Subtab 2: Pool de Invocación / Drops de IA (2048 pts)
+        # Subtab 2: Mazo real del duelista = pool Deck (2048 pts). NO es un drop.
         subtab_pool = ttk.Frame(self.opp_subnotebook)
-        self.opp_subnotebook.add(subtab_pool, text=" 🎲 Pool Invocación / Drops (2048) ")
+        self.opp_subnotebook.add(subtab_pool, text=" 🃏 Mazo del duelista (pool Deck, 2048) ")
+        self.opp_subnotebook.insert(0, subtab_pool)
+        self.opp_subnotebook.select(subtab_pool)
 
         pool_top_bar = ttk.Frame(subtab_pool)
         pool_top_bar.pack(fill=tk.X, padx=6, pady=4)
 
-        ttk.Label(pool_top_bar, text="Rango:").pack(side=tk.LEFT, padx=(0, 4))
-        pool_cb = ttk.Combobox(pool_top_bar, textvariable=self.opp_pool_rank_var, values=POOL_NAMES, state="readonly", width=10)
-        pool_cb.pack(side=tk.LEFT, padx=4)
-        pool_cb.bind("<<ComboboxSelected>>", lambda e: self._refresh_opponent_pool_view())
+        ttk.Label(pool_top_bar, text="Pool: Deck (de aquí la IA arma su mazo)").pack(side=tk.LEFT, padx=(0, 4))
 
         ttk.Label(pool_top_bar, text="Buscar:").pack(side=tk.LEFT, padx=(8, 4))
         pool_search_entry = ttk.Entry(pool_top_bar, textvariable=self.opp_pool_search_var, width=14)
@@ -742,7 +842,7 @@ class ROMSuiteGUI(tk.Tk):
         pool_tree_frame.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
 
         pool_cols = ("id", "name", "weight", "pct")
-        self.opp_pool_tree = ttk.Treeview(pool_tree_frame, columns=pool_cols, show="headings", selectmode="browse")
+        self.opp_pool_tree = SortableTreeview(pool_tree_frame, columns=pool_cols, show="headings", selectmode="browse")
         self.opp_pool_tree.heading("id", text="#")
         self.opp_pool_tree.heading("name", text="Carta en Pool")
         self.opp_pool_tree.heading("weight", text="Slots (de 2048)")
@@ -769,6 +869,18 @@ class ROMSuiteGUI(tk.Tk):
             bg="#1E1E24"
         )
         self.opp_pool_note_lbl.pack(fill=tk.X, padx=6, pady=(0, 4))
+
+        deck_edit = ttk.Frame(subtab_pool)
+        deck_edit.pack(fill=tk.X, padx=6, pady=(0, 6))
+        self.deck_pool_card_var = tk.StringVar(value="")
+        self.deck_pool_weight_var = tk.StringVar(value="")
+        ttk.Label(deck_edit, text="Carta (ID):").pack(side=tk.LEFT)
+        ttk.Entry(deck_edit, textvariable=self.deck_pool_card_var, width=6).pack(side=tk.LEFT, padx=4)
+        ttk.Label(deck_edit, text="Peso (0–2048):").pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Entry(deck_edit, textvariable=self.deck_pool_weight_var, width=7).pack(side=tk.LEFT, padx=4)
+        ttk.Button(deck_edit, text="💾 Aplicar", command=self._on_deck_pool_apply).pack(side=tk.LEFT, padx=4)
+        ttk.Button(deck_edit, text="🗑 Quitar carta", command=self._on_deck_pool_remove).pack(side=tk.LEFT, padx=4)
+        ttk.Button(deck_edit, text="⚖️ Normalizar a 2048", command=self._on_deck_pool_normalize).pack(side=tk.LEFT, padx=4)
 
         # Subtab 3: Fusiones Potenciales del CPU
         subtab_fusions = ttk.Frame(self.opp_subnotebook)
@@ -805,7 +917,7 @@ class ROMSuiteGUI(tk.Tk):
         fus_tree_frame.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
 
         fus_cols = ("mat_a", "mat_b", "arrow", "res", "atk")
-        self.opp_fusions_tree = ttk.Treeview(fus_tree_frame, columns=fus_cols, show="headings", selectmode="browse")
+        self.opp_fusions_tree = SortableTreeview(fus_tree_frame, columns=fus_cols, show="headings", selectmode="browse")
         self.opp_fusions_tree.heading("mat_a", text="Material A")
         self.opp_fusions_tree.heading("mat_b", text="Material B")
         self.opp_fusions_tree.heading("arrow", text="")
@@ -824,7 +936,7 @@ class ROMSuiteGUI(tk.Tk):
         fus_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self.opp_fusions_tree.bind("<<TreeviewSelect>>", self._on_opp_fusion_selected)
 
-        # RIGHT: Difficulty + stats panel
+        # RIGHT: stats panel
         right_frame = ttk.LabelFrame(paned, text=" Estadísticas del Oponente ")
         paned.add(right_frame, weight=1)
 
@@ -834,30 +946,8 @@ class ROMSuiteGUI(tk.Tk):
         tk.Label(info_inner, textvariable=self.opp_name_var,
                  font=("Segoe UI", 11, "bold"), fg="#00D2FF", bg="#1E1E24").pack(anchor="w", pady=(0, 10))
 
-        diff_row = ttk.Frame(info_inner)
-        diff_row.pack(fill=tk.X, pady=6)
-        ttk.Label(diff_row, text="Dificultad / Agresividad IA (0–100 %):").pack(anchor="w")
-        diff_entry = ttk.Entry(diff_row, textvariable=self.opp_diff_var, width=6, font=("Segoe UI", 10))
-        diff_entry.pack(anchor="w", pady=(4, 0))
-
-        ttk.Label(info_inner, text="Valor mayor = más fusiones agresivas del CPU.\n"
-                                   "Vanilla Express típico: 1–75%.\n"
-                                   "Dream Mod: hasta 75% para bosses.",
-                  foreground="#888888", wraplength=160).pack(anchor="w", pady=(6, 0))
-
-        ttk.Separator(info_inner, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=12)
-
-        save_deck_btn = ttk.Button(
-            info_inner, text="💾 Guardar Cambios\nen este Duelista",
-            style="Action.TButton", command=self._on_save_deck_changes
-        )
-        save_deck_btn.pack(fill=tk.X, pady=4)
-
-        reset_btn = ttk.Button(
-            info_inner, text="↩ Revertir",
-            command=self._on_revert_deck
-        )
-        reset_btn.pack(fill=tk.X, pady=4)
+        ttk.Label(info_inner, text="El mazo se edita en el pool 'Deck' (tabla central).",
+                  foreground="#888888", wraplength=160).pack(anchor="w", pady=(0, 6))
 
         ttk.Separator(info_inner, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=8)
         ttk.Label(info_inner, text="Vista Previa de Carta:", font=("Segoe UI", 9, "bold"), foreground="#00D2FF").pack(anchor="w", pady=(0, 4))
@@ -875,7 +965,7 @@ class ROMSuiteGUI(tk.Tk):
             self.opp_tree.insert(
                 "", tk.END,
                 iid=str(deck.duelist_id),
-                values=(f"{deck.duelist_id:02d}", deck.name, f"{deck.difficulty}%")
+                values=(f"{deck.duelist_id:02d}", deck.name)
             )
 
     def _on_opponent_selected(self, _event=None):
@@ -890,90 +980,19 @@ class ROMSuiteGUI(tk.Tk):
 
         self.active_deck = deck
         self.opp_name_var.set(deck.name)
-        self.opp_diff_var.set(str(deck.difficulty))
 
-        for slot in range(40):
-            cid = deck.cards[slot] if slot < len(deck.cards) else 0
-            self._deck_card_vars[slot].set(str(cid))
-            self._deck_card_name_vars[slot].set(self.get_card_display_name(cid) if cid else "—")
-
-        # Automatically preview first card in deck
-        for cid in deck.cards:
-            if 1 <= cid <= 722:
-                c = self.get_card_object(cid)
-                if hasattr(self, 'opp_card_renderer'):
-                    self.opp_card_renderer.render(c, width=185, height=270)
-                break
+        # Previsualiza la carta de mayor peso del pool Deck del duelista
+        dd = self.drop_db.get_duelist(did)
+        if dd is not None:
+            top = dd.get_active_drops(DECK_POOL_NAME)
+            if top and hasattr(self, 'opp_card_renderer'):
+                self.opp_card_renderer.render(self.get_card_object(top[0][0]), width=185, height=270)
 
         self._refresh_opponent_pool_view()
         self._refresh_opponent_fusions_view()
 
-    def _preview_deck_slot(self, slot: int):
-        """Previews the card currently in the given deck slot."""
-        try:
-            cid = int(self._deck_card_vars[slot].get().strip())
-        except (ValueError, IndexError):
-            return
-        if 1 <= cid <= 722:
-            card = self.get_card_object(cid)
-            if hasattr(self, 'opp_card_renderer'):
-                self.opp_card_renderer.render(card, width=185, height=270)
-
-    def _on_deck_card_changed(self, slot: int):
-        """Update the name label for a card slot when the ID entry changes."""
-        try:
-            cid = int(self._deck_card_vars[slot].get().strip())
-            self._deck_card_name_vars[slot].set(self.get_card_display_name(cid) if 1 <= cid <= 722 else "—")
-            self._preview_deck_slot(slot)
-        except ValueError:
-            self._deck_card_name_vars[slot].set("—")
-
-    def _on_save_deck_changes(self):
-        """Persist edits from the UI entries into the in-memory DuelistDeck."""
-        if not self.active_deck:
-            messagebox.showinfo("Atención", "Selecciona un oponente primero.")
-            return
-        try:
-            new_diff = max(0, min(100, int(self.opp_diff_var.get().strip())))
-        except ValueError:
-            messagebox.showerror("Error", "La dificultad debe ser un número entre 0 y 100.")
-            return
-
-        errors = []
-        new_cards = []
-        for slot in range(40):
-            try:
-                cid = int(self._deck_card_vars[slot].get().strip())
-                if not (1 <= cid <= 722):
-                    errors.append(f"Ranura {slot+1}: ID {cid} fuera de rango (1-722)")
-                    cid = self.active_deck.cards[slot]  # keep original
-                new_cards.append(cid)
-            except ValueError:
-                errors.append(f"Ranura {slot+1}: valor no numérico")
-                new_cards.append(self.active_deck.cards[slot])
-
-        self.active_deck.difficulty = new_diff
-        self.active_deck.cards = new_cards
-
-        # Refresh tree row
-        self.opp_tree.item(
-            str(self.active_deck.duelist_id),
-            values=(f"{self.active_deck.duelist_id:02d}", self.active_deck.name, f"{new_diff}%")
-        )
-        msg = f"Duelista #{self.active_deck.duelist_id} ({self.active_deck.name}) guardado."
-        if errors:
-            msg += f"\n⚠ {len(errors)} ranuras con errores corregidas automáticamente."
-        self.status_var.set(msg)
-        self.log(msg)
-        if errors:
-            messagebox.showwarning("Guardado con advertencias", "\n".join(errors[:5]))
-
-    def _on_revert_deck(self):
-        """Reload the current deck from deck_db (discard UI edits)."""
-        self._on_opponent_selected()
-
     def _on_import_opponents_mod(self):
-        """Import deck compositions and difficulty from a mod ISO."""
+        """Import deck compositions (Deck pool) from a mod ISO."""
         path = filedialog.askopenfilename(
             title="Seleccionar Mod para Importar Mazos",
             filetypes=[("Imágenes de Disco PS1", "*.iso *.bin *.img"), ("Todos los archivos", "*.*")]
@@ -1001,17 +1020,17 @@ class ROMSuiteGUI(tk.Tk):
 
                 mod_exe = mod_disc.extract_file(mod_slus_key)
                 mod_wa  = mod_disc.extract_file(mod_wa_key)
-                updated = self.deck_db.import_from_mod(mod_wa, mod_exe)
+                deck_pools = self.drop_db.import_deck_from_mod(mod_wa, mod_exe)
 
                 def on_done():
                     self.progress_bar.stop()
                     self.progress_bar.configure(mode="determinate", value=100)
-                    self.status_var.set(f"¡{updated}/39 mazos importados de {os.path.basename(path)}!")
-                    self.log(f"Mazos importados: {updated}/39 de {os.path.basename(path)}")
+                    self.status_var.set(f"¡{deck_pools}/39 mazos (pool Deck) importados de {os.path.basename(path)}!")
+                    self.log(f"Mazos (pool Deck) importados: {deck_pools}/39 de {os.path.basename(path)}")
                     self._populate_opponents_tree()
                     self._on_opponent_selected()
                     messagebox.showinfo("Importación Completada",
-                                        f"Se importaron {updated}/39 mazos y\nniveles de dificultad del mod exitosamente.")
+                                        f"Se importaron {deck_pools}/39 mazos (pool Deck) del mod.")
                 self.after(0, on_done)
 
             except Exception as e:
@@ -1025,7 +1044,7 @@ class ROMSuiteGUI(tk.Tk):
         threading.Thread(target=task, daemon=True).start()
 
     def _refresh_opponent_pool_view(self):
-        """Refreshes the duelist's invocation/drop pool in Subtab 2."""
+        """Refreshes the duelist's DECK pool (Subtab: Mazo del duelista)."""
         if not hasattr(self, 'opp_pool_tree') or not self.active_deck:
             return
 
@@ -1034,17 +1053,16 @@ class ROMSuiteGUI(tk.Tk):
         if not duelist_drops:
             return
 
-        rank = self.opp_pool_rank_var.get()
         query = self.opp_pool_search_var.get().strip().lower()
 
         for item in self.opp_pool_tree.get_children():
             self.opp_pool_tree.delete(item)
 
-        active_drops = duelist_drops.get_active_drops(rank)
-        pool_sum = duelist_drops.get_pool_sum(rank)
+        active_cards = duelist_drops.get_active_drops(DECK_POOL_NAME)
+        pool_sum = duelist_drops.get_pool_sum(DECK_POOL_NAME)
         self.opp_pool_sum_var.set(f"Suma: {pool_sum} / {POOL_TARGET_SUM}")
 
-        for cid, name, weight, pct in active_drops:
+        for cid, name, weight, pct in active_cards:
             if query and (query not in name.lower() and query not in str(cid)):
                 continue
             self.opp_pool_tree.insert(
@@ -1058,15 +1076,10 @@ class ROMSuiteGUI(tk.Tk):
                 )
             )
 
-        # Highlight note for Simon Muran and key boss drops
-        if did == 1 and rank == "SA-POW":
-            dm_w = duelist_drops.get_card_weight("SA-POW", 35)
-            if dm_w > 0:
-                self.opp_pool_note_var.set(f"⭐ ¡Mago Oscuro (#035) presente en SA-POW con peso {dm_w}/2048 ({(dm_w/2048)*100:.2f}%)! La IA lo invoca activamente en duelo.")
-            else:
-                self.opp_pool_note_var.set("")
-        else:
-            self.opp_pool_note_var.set("")
+        note = f"{len(active_cards)} cartas distintas en el pool Deck de {duelist_drops.name}."
+        if not getattr(self.drop_db, "layout_verified", True):
+            note += "  ⚠ Layout no verificado (ver registro)."
+        self.opp_pool_note_var.set(note)
 
     def _on_opp_pool_card_selected(self, _event=None):
         sel = self.opp_pool_tree.selection()
@@ -1077,8 +1090,68 @@ class ROMSuiteGUI(tk.Tk):
             card = self.get_card_object(cid)
             if hasattr(self, 'opp_card_renderer'):
                 self.opp_card_renderer.render(card, width=185, height=270)
+            duelist_drops = self.drop_db.get_duelist(self.active_deck.duelist_id) if self.active_deck else None
+            if duelist_drops is not None:
+                self.deck_pool_card_var.set(str(cid))
+                self.deck_pool_weight_var.set(str(duelist_drops.get_card_weight(DECK_POOL_NAME, cid)))
         except (ValueError, IndexError):
             pass
+
+    def _deck_pool_edit_target(self):
+        if not self.active_deck:
+            messagebox.showinfo("Atención", "Selecciona un oponente primero.")
+            return None, None
+        duelist = self.drop_db.get_duelist(self.active_deck.duelist_id)
+        try:
+            cid = int(self.deck_pool_card_var.get().strip())
+        except ValueError:
+            messagebox.showerror("Error", "El ID de carta debe ser un número entre 1 y 722.")
+            return None, None
+        if not (1 <= cid <= 722):
+            messagebox.showerror("Error", "El ID de carta debe estar entre 1 y 722.")
+            return None, None
+        return duelist, cid
+
+    def _on_deck_pool_apply(self):
+        duelist, cid = self._deck_pool_edit_target()
+        if duelist is None:
+            return
+        try:
+            w = max(0, min(POOL_TARGET_SUM, int(self.deck_pool_weight_var.get().strip())))
+        except ValueError:
+            messagebox.showerror("Error", f"El peso debe ser un entero entre 0 y {POOL_TARGET_SUM}.")
+            return
+        duelist.set_card_weight(DECK_POOL_NAME, cid, w)
+        self._refresh_opponent_pool_view()
+        self._refresh_opponent_fusions_view()
+        msg = f"Deck de {duelist.name}: #{cid:03d} {get_card_name(cid)} = {w}/2048 (suma {duelist.get_pool_sum(DECK_POOL_NAME)})."
+        self.status_var.set(msg)
+        self.log(msg)
+
+    def _on_deck_pool_remove(self):
+        duelist, cid = self._deck_pool_edit_target()
+        if duelist is None:
+            return
+        duelist.set_card_weight(DECK_POOL_NAME, cid, 0)
+        self.deck_pool_weight_var.set("0")
+        self._refresh_opponent_pool_view()
+        self._refresh_opponent_fusions_view()
+        msg = f"Deck de {duelist.name}: #{cid:03d} {get_card_name(cid)} quitada (suma {duelist.get_pool_sum(DECK_POOL_NAME)})."
+        self.status_var.set(msg)
+        self.log(msg)
+
+    def _on_deck_pool_normalize(self):
+        if not self.active_deck:
+            messagebox.showinfo("Atención", "Selecciona un oponente primero.")
+            return
+        duelist = self.drop_db.get_duelist(self.active_deck.duelist_id)
+        if duelist.normalize_pool(DECK_POOL_NAME):
+            self._refresh_opponent_pool_view()
+            msg = f"Deck de {duelist.name} normalizado: suma exactamente 2048."
+            self.status_var.set(msg)
+            self.log(msg)
+        else:
+            messagebox.showwarning("Advertencia", "No se pudo normalizar: el pool Deck está vacío.")
 
     def _refresh_opponent_fusions_view(self):
         """Populates Subtab 3 with key fusions this opponent can perform."""
@@ -1088,15 +1161,12 @@ class ROMSuiteGUI(tk.Tk):
         for item in self.opp_fusions_tree.get_children():
             self.opp_fusions_tree.delete(item)
 
-        deck_cids = set(self.active_deck.cards)
-        pool_cids = set(deck_cids)
-        # Add high-weight cards from drop pool
+        # El mazo real es el pool Deck. Los drops (SA-POW/BCD/SA-TEC) no influyen.
         duelist_drops = self.drop_db.get_duelist(self.active_deck.duelist_id)
+        deck_cids = set()
         if duelist_drops:
-            for p in POOL_NAMES:
-                for cid, _, w, _ in duelist_drops.get_active_drops(p):
-                    if w >= 8:
-                        pool_cids.add(cid)
+            deck_cids = {cid for cid, _, _, _ in duelist_drops.get_active_drops(DECK_POOL_NAME)}
+        pool_cids = set(deck_cids)
 
         filter_mode = getattr(self, 'opp_fus_filter_mode_var', None)
         mode_val = filter_mode.get() if filter_mode else "Ambos materiales en Mazo (Invocables)"
@@ -1195,7 +1265,7 @@ class ROMSuiteGUI(tk.Tk):
 
         ttk.Label(left_frame, text="Oponentes (39)", foreground="#00D2FF", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(0, 4))
         d_cols = ("id", "name")
-        self.drop_opp_tree = ttk.Treeview(left_frame, columns=d_cols, show="headings", selectmode="browse")
+        self.drop_opp_tree = SortableTreeview(left_frame, columns=d_cols, show="headings", selectmode="browse")
         self.drop_opp_tree.heading("id", text="#")
         self.drop_opp_tree.heading("name", text="Oponente")
         self.drop_opp_tree.column("id", width=36, anchor="center")
@@ -1218,18 +1288,20 @@ class ROMSuiteGUI(tk.Tk):
         ttk.Label(r_bar, text="Calificación:").pack(side=tk.LEFT, padx=(0, 4))
         self.rank_btn_sa_pow = ttk.Button(r_bar, text="⚡ SA-POW", command=lambda: self._on_rank_pool_changed("SA-POW"))
         self.rank_btn_sa_pow.pack(side=tk.LEFT, padx=2)
-        self.rank_btn_bcd_pow = ttk.Button(r_bar, text="🛡️ BCD-POW", command=lambda: self._on_rank_pool_changed("BCD-POW"))
-        self.rank_btn_bcd_pow.pack(side=tk.LEFT, padx=2)
+        self.rank_btn_bcd = ttk.Button(r_bar, text="🛡️ BCD", command=lambda: self._on_rank_pool_changed("BCD"))
+        self.rank_btn_bcd.pack(side=tk.LEFT, padx=2)
         self.rank_btn_sa_tec = ttk.Button(r_bar, text="🧠 SA-TEC", command=lambda: self._on_rank_pool_changed("SA-TEC"))
         self.rank_btn_sa_tec.pack(side=tk.LEFT, padx=2)
-        self.rank_btn_bcd_tec = ttk.Button(r_bar, text="🧩 BCD-TEC", command=lambda: self._on_rank_pool_changed("BCD-TEC"))
-        self.rank_btn_bcd_tec.pack(side=tk.LEFT, padx=2)
 
         self.drop_pool_sum_lbl = tk.Label(
             r_bar, textvariable=self.drop_pool_sum_var, font=("Segoe UI", 9, "bold"),
             fg="#00FF66", bg="#1E1E24"
         )
         self.drop_pool_sum_lbl.pack(side=tk.RIGHT, padx=8)
+
+        ttk.Label(right_frame, foreground="#888888",
+                  text="Solo drops. El mazo del oponente (pool Deck) se edita en la pestaña de oponentes y no cambia al editar aquí."
+                  ).pack(anchor="w", pady=(0, 4))
 
         # Filter and Options row
         opt_bar = ttk.Frame(right_frame)
@@ -1248,12 +1320,38 @@ class ROMSuiteGUI(tk.Tk):
 
         ttk.Label(opt_bar, textvariable=self.drop_count_var, foreground="#00D2FF").pack(side=tk.RIGHT, padx=8)
 
+        # Igualadores de drops (evitan tener que "manipular" el rank para conseguir cartas)
+        eq_bar = ttk.Frame(right_frame)
+        eq_bar.pack(fill=tk.X, pady=(0, 6))
+        ttk.Label(eq_bar, text="Igualar:").pack(side=tk.LEFT, padx=(0, 4))
+        b1 = ttk.Button(eq_bar, text="🔀 Igualar categorías",
+                        command=lambda: self._on_equalize_drops("categories"))
+        b1.pack(side=tk.LEFT, padx=2)
+        b2 = ttk.Button(eq_bar, text="⚖️ Igualar TEC/POW",
+                        command=lambda: self._on_equalize_drops("tec_pow"))
+        b2.pack(side=tk.LEFT, padx=2)
+        b3 = ttk.Button(eq_bar, text="🟰 Igualar pesos",
+                        command=lambda: self._on_equalize_drops("weights"))
+        b3.pack(side=tk.LEFT, padx=2)
+        self.drop_undo_btn = ttk.Button(eq_bar, text="↩ Deshacer", command=self._on_undo_drop_equalize,
+                                        state=tk.DISABLED)
+        self.drop_undo_btn.pack(side=tk.LEFT, padx=(10, 2))
+        self.drop_eq_all_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(eq_bar, text="Aplicar a los 39 oponentes",
+                        variable=self.drop_eq_all_var).pack(side=tk.LEFT, padx=12)
+        ToolTip(b1, lambda: "Une las cartas de los 3 pools de drop (SA-POW, BCD, SA-TEC) y las pone en todos. No toca el mazo (Deck).")
+        ToolTip(b2, lambda: "SA-POW<->SA-TEC pasan a compartir cartas (BCD es un único pool y no se toca). No toca el mazo (Deck).")
+        ToolTip(b3, lambda: "Reparte 2048 a partes iguales entre las cartas del pool seleccionado (la calificación activa).")
+        self._add_restore_menu(eq_bar, "drops", [
+            ("Restaurar el pool seleccionado de este oponente…", self._restore_sel_drop_pool),
+            ("Restaurar los 3 pools de este oponente…", self._restore_sel_drop_duelist)])
+
         # Drops Table
         table_frame = ttk.Frame(right_frame)
         table_frame.pack(fill=tk.BOTH, expand=True)
 
         tbl_cols = ("id", "name", "type", "stats", "weight", "pct", "rank")
-        self.duelist_drops_tree = ttk.Treeview(table_frame, columns=tbl_cols, show="headings", selectmode="browse")
+        self.duelist_drops_tree = SortableTreeview(table_frame, columns=tbl_cols, show="headings", selectmode="browse")
         self.duelist_drops_tree.heading("id", text="ID")
         self.duelist_drops_tree.heading("name", text="Nombre de Carta")
         self.duelist_drops_tree.heading("type", text="Tipo")
@@ -1330,7 +1428,7 @@ class ROMSuiteGUI(tk.Tk):
         ttk.Label(rev_top, text="Rango:").pack(side=tk.LEFT, padx=(14, 4))
         rev_rank_combo = ttk.Combobox(
             rev_top, textvariable=self.reverse_rank_filter_var,
-            values=["Todos los rangos", "SA-POW", "BCD-POW", "SA-TEC", "BCD-TEC"],
+            values=["Todos los rangos", "SA-POW", "BCD", "SA-TEC"],
             state="readonly", width=16
         )
         rev_rank_combo.pack(side=tk.LEFT, padx=4)
@@ -1353,7 +1451,7 @@ class ROMSuiteGUI(tk.Tk):
         rev_paned.add(rev_table_frame, weight=3)
 
         rev_cols = ("did", "opponent", "rank", "weight", "pct", "card", "desc")
-        self.reverse_search_tree = ttk.Treeview(rev_table_frame, columns=rev_cols, show="headings", selectmode="browse")
+        self.reverse_search_tree = SortableTreeview(rev_table_frame, columns=rev_cols, show="headings", selectmode="browse")
         self.reverse_search_tree.heading("did", text="#")
         self.reverse_search_tree.heading("opponent", text="Duelista / Enemigo")
         self.reverse_search_tree.heading("rank", text="Calificación")
@@ -1385,6 +1483,270 @@ class ROMSuiteGUI(tk.Tk):
         self.rev_card_canvas.pack(anchor="center", padx=6, pady=8)
         self.rev_card_renderer = CardCanvasRenderer(self.rev_card_canvas, graphics_db=self.graphics_db)
 
+        # --------------------------------------------------------------
+        # Sub-tab 3: Cartas ausentes en drops
+        # --------------------------------------------------------------
+        missing_tab = ttk.Frame(self.drop_subnotebook)
+        self.drop_subnotebook.add(missing_tab, text=" 🚫 Cartas ausentes en drops ")
+        self.drop_subnotebook.bind("<<NotebookTabChanged>>", lambda e: self._on_drop_subtab_changed())
+
+        m_top = ttk.Frame(missing_tab)
+        m_top.pack(fill=tk.X, padx=12, pady=(10, 4))
+        ttk.Label(m_top, text="Buscar:").pack(side=tk.LEFT, padx=(0, 4))
+        m_ent = ttk.Entry(m_top, textvariable=self.missing_search_var, width=22)
+        m_ent.pack(side=tk.LEFT, padx=4)
+        m_ent.bind("<KeyRelease>", lambda e: self._refresh_missing_drops())
+        ttk.Label(m_top, text="Tipo:").pack(side=tk.LEFT, padx=(12, 4))
+        m_type = ttk.Combobox(m_top, textvariable=self.missing_type_var, state="readonly", width=16,
+                              values=["Todos los tipos"] + list(dict.fromkeys(CARD_TYPES.values() if isinstance(CARD_TYPES, dict) else CARD_TYPES)))
+        m_type.pack(side=tk.LEFT, padx=4)
+        m_type.bind("<<ComboboxSelected>>", lambda e: self._refresh_missing_drops())
+        ttk.Label(m_top, text="Compra:").pack(side=tk.LEFT, padx=(12, 4))
+        m_buy = ttk.Combobox(m_top, textvariable=self.missing_buy_var, state="readonly", width=16,
+                             values=["Todas", "Compráveis", "No compráveis"])
+        m_buy.pack(side=tk.LEFT, padx=4)
+        m_buy.bind("<<ComboboxSelected>>", lambda e: self._refresh_missing_drops())
+        ttk.Label(m_top, textvariable=self.missing_count_var, foreground="#00D2FF",
+                  font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=8)
+
+        ttk.Label(missing_tab, foreground="#888888",
+                  text="Cartas que no están en ningún pool de drop (SA-POW, BCD, SA-TEC) de ningún duelista. "
+                       "El mazo (Deck) no cuenta. Selecciona una o varias (Ctrl/Shift) y añádelas a la derecha."
+                  ).pack(anchor="w", padx=12, pady=(0, 4))
+
+        m_paned = ttk.PanedWindow(missing_tab, orient=tk.HORIZONTAL)
+        m_paned.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 10))
+
+        m_left = ttk.Frame(m_paned)
+        m_paned.add(m_left, weight=4)
+        m_cols = ("id", "name", "type", "stats", "cost", "buy", "fusion")
+        self.missing_tree = SortableTreeview(m_left, columns=m_cols, show="headings", selectmode="extended")
+        for c, t, w, a in (("id", "ID", 44, "center"), ("name", "Carta", 190, "w"), ("type", "Tipo", 90, "center"),
+                           ("stats", "ATK / DEF", 80, "center"), ("cost", "Costo ★", 80, "center"),
+                           ("buy", "¿Comprable?", 110, "center"), ("fusion", "Por fusión", 80, "center")):
+            self.missing_tree.heading(c, text=t)
+            self.missing_tree.column(c, width=w, anchor=a)
+        m_scroll = ttk.Scrollbar(m_left, orient=tk.VERTICAL, command=self.missing_tree.yview)
+        self.missing_tree.configure(yscrollcommand=m_scroll.set)
+        self.missing_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        m_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.missing_tree.bind("<<TreeviewSelect>>", self._on_missing_selected)
+
+        m_right = ttk.Frame(m_paned)
+        m_paned.add(m_right, weight=2)
+
+        add_box = ttk.LabelFrame(m_right, text=" ➕ Añadir a los drops de… ")
+        add_box.pack(fill=tk.BOTH, expand=True)
+        ab = ttk.Frame(add_box)
+        ab.pack(fill=tk.BOTH, expand=True, padx=8, pady=6)
+
+        ttk.Label(ab, text="Duelistas (Ctrl/Shift para varios):").pack(anchor="w")
+        lb_row = ttk.Frame(ab)
+        lb_row.pack(fill=tk.BOTH, expand=True, pady=(2, 4))
+        self.missing_duelist_lb = tk.Listbox(lb_row, selectmode=tk.EXTENDED, exportselection=False, height=10,
+                                             bg="#1E1E24", fg="#DDDDDD", selectbackground="#00D2FF",
+                                             selectforeground="#000000", highlightthickness=0)
+        for i, nm in enumerate(OPPONENT_NAMES):
+            self.missing_duelist_lb.insert(tk.END, f"{i + 1:02d}  {nm}")
+        lb_scroll = ttk.Scrollbar(lb_row, orient=tk.VERTICAL, command=self.missing_duelist_lb.yview)
+        self.missing_duelist_lb.configure(yscrollcommand=lb_scroll.set)
+        self.missing_duelist_lb.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        lb_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.missing_duelist_lb.bind("<<ListboxSelect>>", lambda e: self._update_missing_preview())
+
+        sel_row = ttk.Frame(ab)
+        sel_row.pack(fill=tk.X)
+        ttk.Button(sel_row, text="Todos", command=lambda: self._missing_select_duelists(True)).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(sel_row, text="Ninguno", command=lambda: self._missing_select_duelists(False)).pack(side=tk.LEFT)
+
+        pool_row = ttk.Frame(ab)
+        pool_row.pack(fill=tk.X, pady=(8, 2))
+        ttk.Label(pool_row, text="Pools:").pack(side=tk.LEFT, padx=(0, 6))
+        for pname in POOL_NAMES:
+            ttk.Checkbutton(pool_row, text=pname, variable=self.missing_pool_vars[pname],
+                            command=self._update_missing_preview).pack(side=tk.LEFT, padx=4)
+
+        w_row = ttk.Frame(ab)
+        w_row.pack(fill=tk.X, pady=(4, 2))
+        ttk.Label(w_row, text="Peso por carta (X/2048):").pack(side=tk.LEFT, padx=(0, 6))
+        mw = ttk.Entry(w_row, textvariable=self.missing_weight_var, width=7, font=("Consolas", 10))
+        mw.pack(side=tk.LEFT)
+        mw.bind("<KeyRelease>", lambda e: self._update_missing_preview())
+        ToolTip(mw, lambda: "Peso de cada carta añadida. El resto de cartas de cada pool se reduce de forma "
+                            "proporcional para que la suma siga siendo 2048. Por defecto 16 (~0.78 %).")
+
+        tk.Label(ab, textvariable=self.missing_preview_var, justify=tk.LEFT, anchor="w", wraplength=300,
+                 font=("Segoe UI", 9), fg="#00FF66", bg="#1E1E24").pack(fill=tk.X, pady=(6, 4))
+
+        btn_row = ttk.Frame(ab)
+        btn_row.pack(fill=tk.X, pady=(2, 0))
+        ttk.Button(btn_row, text="➕ Añadir cartas seleccionadas", style="Green.TButton",
+                   command=self._on_missing_add).pack(side=tk.LEFT)
+        self.missing_undo_btn = ttk.Button(btn_row, text="↩ Deshacer", command=self._on_undo_drop_equalize,
+                                           state=tk.DISABLED)
+        self.missing_undo_btn.pack(side=tk.LEFT, padx=8)
+
+        m_prev = ttk.LabelFrame(m_right, text=" Vista Previa ")
+        m_prev.pack(fill=tk.X, pady=(6, 0))
+        self.missing_card_canvas = tk.Canvas(m_prev, width=185, height=270, bg="#101014", highlightthickness=1,
+                                             highlightbackground="#33333E")
+        self.missing_card_canvas.pack(anchor="center", padx=6, pady=6)
+        self.missing_card_renderer = CardCanvasRenderer(self.missing_card_canvas, graphics_db=self.graphics_db)
+
+    # ------------------------------------------------------------------
+    # Cartas ausentes en drops (sub-pestaña 3)
+    # ------------------------------------------------------------------
+
+    NO_PASSWORD = "fffffffe"
+
+    def _on_drop_subtab_changed(self):
+        try:
+            if self.drop_subnotebook.index(self.drop_subnotebook.select()) == 2:
+                self._refresh_missing_drops()
+        except Exception:
+            pass
+
+    def _missing_buy_status(self, card):
+        """('Sí'|'No'|'—', texto). Comprable = tiene password tecleable y su costo no es el tope 999.999."""
+        if card is None or self.card_db.get(card.card_id) is None:
+            return "—"
+        if str(card.password).lower() == self.NO_PASSWORD:
+            return "No (sin password)"
+        if card.star_cost >= 999999:
+            return "No (999.999)"
+        return "Sí"
+
+    def _refresh_missing_drops(self):
+        if not hasattr(self, "missing_tree"):
+            return
+        keep = set(self.missing_tree.selection())
+        for item in self.missing_tree.get_children():
+            self.missing_tree.delete(item)
+        missing = self.drop_db.cards_without_drop()
+        query = self.missing_search_var.get().strip().lower()
+        tfilter = self.missing_type_var.get()
+        bfilter = self.missing_buy_var.get()
+        fusion_results = set(self.fusion_db.fusions.values()) if self.fusion_db.fusions else set()
+        shown = 0
+        for cid in missing:
+            card = self.card_db.get(cid)
+            name = card.name if card else CARD_NAMES.get(cid, f"Carta #{cid:03d}")
+            if query and query not in name.lower() and query not in str(cid):
+                continue
+            c_type = card.type_name if card else "—"
+            if tfilter != "Todos los tipos" and c_type != tfilter:
+                continue
+            buy = self._missing_buy_status(card)
+            if bfilter == "Compráveis" and buy != "Sí":
+                continue
+            if bfilter == "No compráveis" and not buy.startswith("No"):
+                continue
+            stats = f"{card.atk}/{card.def_}" if card else "—"
+            cost = f"{card.star_cost:,}".replace(",", ".") if card else "—"
+            fus = ("Sí" if cid in fusion_results else "No") if fusion_results else "—"
+            self.missing_tree.insert("", tk.END, iid=str(cid),
+                                     values=(f"#{cid:03d}", name, c_type, stats, cost, buy, fus))
+            shown += 1
+        for iid in keep:
+            if self.missing_tree.exists(iid):
+                self.missing_tree.selection_add(iid)
+        self.missing_count_var.set(f"Cartas sin drop: {len(missing)} (mostradas: {shown})")
+        self._update_missing_preview()
+
+    def _on_missing_selected(self, _event=None):
+        sel = self.missing_tree.selection()
+        if sel and hasattr(self, "missing_card_renderer"):
+            try:
+                self.missing_card_renderer.render(self.get_card_object(int(sel[-1])), width=185, height=270)
+            except Exception:
+                pass
+        self._update_missing_preview()
+
+    def _missing_select_duelists(self, select_all: bool):
+        if select_all:
+            self.missing_duelist_lb.selection_set(0, tk.END)
+        else:
+            self.missing_duelist_lb.selection_clear(0, tk.END)
+        self._update_missing_preview()
+
+    def _missing_targets(self):
+        """(cartas elegidas, duelistas elegidos, pools elegidos, peso o None)."""
+        cards = [int(i) for i in self.missing_tree.selection()]
+        duelists = [self.drop_db.get_duelist(i + 1) for i in self.missing_duelist_lb.curselection()]
+        duelists = [d for d in duelists if d]
+        pools = [p for p in POOL_NAMES if self.missing_pool_vars[p].get()]
+        try:
+            w = int(self.missing_weight_var.get().strip())
+            if not (1 <= w <= POOL_TARGET_SUM):
+                w = None
+        except ValueError:
+            w = None
+        return cards, duelists, pools, w
+
+    def _update_missing_preview(self):
+        if not hasattr(self, "missing_tree"):
+            return
+        cards, duelists, pools, w = self._missing_targets()
+        if w is None:
+            self.missing_preview_var.set(f"Peso inválido: usa un entero entre 1 y {POOL_TARGET_SUM}.")
+            return
+        if not cards or not duelists or not pools:
+            self.missing_preview_var.set("Elige cartas (tabla), duelistas y al menos un pool.")
+            return
+        k = len(cards)
+        add_total = k * w
+        min_factor, n_pools, not_2048, overflow = 1.0, 0, 0, 0
+        for d in duelists:
+            for p in pools:
+                n_pools += 1
+                cur = d.get_pool_sum(p)
+                if cur != POOL_TARGET_SUM:
+                    not_2048 += 1
+                n_old = sum(1 for x in d.pools[p] if x > 0)
+                if add_total > POOL_TARGET_SUM - n_old:
+                    overflow += 1
+                if cur > 0:
+                    min_factor = min(min_factor, max(0.0, (POOL_TARGET_SUM - add_total) / float(cur)))
+        txt = (f"{k} carta(s) × {w} = +{add_total} en {n_pools} pool(s). "
+               f"Cada pool queda en {POOL_TARGET_SUM} / {POOL_TARGET_SUM}; "
+               f"el resto de sus cartas se reduce hasta ×{min_factor:.2f} (proporcional).")
+        if not_2048:
+            txt += f"\n{not_2048} pool(s) hoy no suman 2048: se ajustarán igual."
+        if overflow:
+            txt += f"\n⚠ En {overflow} pool(s) el peso pedido no cabe y se recortará."
+        self.missing_preview_var.set(txt)
+
+    def _on_missing_add(self):
+        cards, duelists, pools, w = self._missing_targets()
+        if w is None:
+            messagebox.showerror("Error", f"El peso debe ser un entero entre 1 y {POOL_TARGET_SUM}.")
+            return
+        if not cards:
+            messagebox.showinfo("Atención", "Selecciona al menos una carta en la tabla.")
+            return
+        if not duelists:
+            messagebox.showinfo("Atención", "Selecciona al menos un duelista.")
+            return
+        if not pools:
+            messagebox.showinfo("Atención", "Marca al menos un pool (SA-POW, BCD, SA-TEC).")
+            return
+        # copia para deshacer (solo de los duelistas afectados)
+        self._drop_undo = {d.duelist_id: {p: list(ws) for p, ws in d.pools.items()} for d in duelists}
+        added = 0
+        for d in duelists:
+            for p in pools:
+                added += d.add_cards_scaled(p, {c: w for c in cards})
+        self.drop_undo_btn.configure(state=tk.NORMAL)
+        self.missing_undo_btn.configure(state=tk.NORMAL)
+        names = ", ".join(f"#{c:03d} {get_card_name(c)}" for c in cards[:4]) + ("…" if len(cards) > 4 else "")
+        msg = (f"Cartas ausentes: {len(cards)} carta(s) [{names}] añadidas a {len(duelists)} duelista(s) × "
+               f"{len(pools)} pool(s) con peso {w} ({added} entradas). Pools renormalizados a 2048.")
+        self.status_var.set(msg)
+        self.log(msg)
+        self._refresh_drops_table()
+        self._on_reverse_search()
+        self._refresh_missing_drops()
+
     # ------------------------------------------------------------------
     # Drops Tab Data Population & Interactions
     # ------------------------------------------------------------------
@@ -1407,6 +1769,32 @@ class ROMSuiteGUI(tk.Tk):
         self.selected_drop_duelist_id = int(sel[0])
         self._refresh_drops_table()
 
+    def _ask_restore_atan(self, source_name: str, n_bad: int):
+        """La tabla atan de libgte (SLUS 0x089E38) está alterada: avisar y ofrecer restaurarla al compilar."""
+        msg = (f"La tabla atan (libgte, SLUS 0x089E38) de «{source_name}» NO es la vanilla ({n_bad} bytes distintos).\n\n"
+               "Es una tabla matemática que lee el motor del juego. Versiones antiguas de esta suite la "
+               "sobrescribían por error al compilar; la suite actual ya no la toca.\n\n"
+               "¿Restaurar los valores vanilla al compilar?")
+        self.log(f"AVISO: tabla atan alterada en {source_name} ({n_bad} bytes).")
+        try:
+            self.restore_atan_table = bool(messagebox.askyesno("Tabla atan alterada", msg))
+        except Exception:
+            self.restore_atan_table = False
+        self.log("Tabla atan: se restaurará a vanilla al compilar." if self.restore_atan_table
+                 else "Tabla atan: se conservará tal cual al compilar.")
+
+    def _report_drop_layout_warnings(self):
+        """Avisa si el layout de pools (Deck/SA-POW/BCD/SA-TEC) no está verificado."""
+        warns = list(getattr(self.drop_db, "layout_warnings", []) or [])
+        if not warns:
+            return
+        for w in warns:
+            self.log(f"AVISO pools: {w}")
+        try:
+            messagebox.showwarning("Layout de pools no verificado", "\n\n".join(warns))
+        except Exception:
+            pass
+
     def _on_rank_pool_changed(self, pool_name: str):
         self.selected_drop_pool = pool_name
         self._refresh_drops_table()
@@ -1425,7 +1813,8 @@ class ROMSuiteGUI(tk.Tk):
         if pool_sum == POOL_TARGET_SUM:
             self.drop_pool_sum_lbl.configure(fg="#00FF66")
         else:
-            self.drop_pool_sum_lbl.configure(fg="#FFAA00")
+            self.drop_pool_sum_lbl.configure(fg="#FF5555")
+            self.drop_pool_sum_var.set(f"Suma: {pool_sum} / {POOL_TARGET_SUM} ({pct_sum:.1f}%)  ⛔ BLOQUEA LA EXPORTACIÓN")
 
         # Clear tree
         for item in self.duelist_drops_tree.get_children():
@@ -1531,6 +1920,76 @@ class ROMSuiteGUI(tk.Tk):
         cname = get_card_name(self.selected_drop_card_id)
         pct = (new_w / float(POOL_TARGET_SUM)) * 100.0
         msg = f"Drop actualizado: {duelist.name} [{self.selected_drop_pool}] -> #{self.selected_drop_card_id:03d} {cname} = {new_w}/2048 ({pct:.2f}%)"
+        self.status_var.set(msg)
+        self.log(msg)
+
+    def _on_equalize_drops(self, op: str):
+        """op: 'categories' | 'tec_pow' | 'weights' (este último solo sobre el pool activo)."""
+        all_duelists = bool(self.drop_eq_all_var.get())
+        if all_duelists:
+            targets = list(self.drop_db.duelists)
+            scope = "los 39 oponentes"
+        else:
+            d = self.drop_db.get_duelist(self.selected_drop_duelist_id)
+            if not d:
+                messagebox.showinfo("Atención", "Selecciona un oponente primero.")
+                return
+            targets = [d]
+            scope = d.name
+        pool_name = self.selected_drop_pool
+        titles = {
+            "categories": ("Igualar categorías",
+                           "Los 3 pools de drop (SA-POW, BCD, SA-TEC) pasarán a tener la misma lista de cartas. El mazo (Deck) no se toca."),
+            "tec_pow": ("Igualar TEC/POW",
+                        "SA-POW y SA-TEC compartirán cartas. BCD es un único pool y el mazo (Deck) no se toca."),
+            "weights": ("Igualar pesos",
+                        f"Todas las cartas del pool {pool_name} tendrán el mismo peso (2048 / nº de cartas)."),
+        }
+        title, desc = titles[op]
+        extra = ("\n\nLas cartas añadidas entran con el mayor peso que tenían en los otros pools y cada pool "
+                 "se renormaliza a 2048. Usa «Igualar pesos» después si quieres pesos iguales."
+                 if op != "weights" else "")
+        if not messagebox.askyesno(
+                f"Confirmar: {title}",
+                f"{desc}\n\nAplicar a: {scope}.{extra}\n\n"
+                "Puedes deshacer solo la última operación con «Deshacer». ¿Continuar?"):
+            return
+
+        # copia para deshacer (solo de los duelistas afectados)
+        self._drop_undo = {
+            d.duelist_id: {p: list(w) for p, w in d.pools.items()} for d in targets
+        }
+        touched = 0
+        for d in targets:
+            if op == "categories":
+                touched += d.equalize_categories()
+            elif op == "tec_pow":
+                touched += d.equalize_tec_pow()
+            else:
+                touched += 1 if d.equalize_weights(pool_name) else 0
+        self.drop_undo_btn.configure(state=tk.NORMAL)
+        self._refresh_drops_table()
+        what = "cartas añadidas" if op != "weights" else "pools igualados"
+        msg = f"{title}: {touched} {what} ({scope})."
+        self.status_var.set(msg)
+        self.log(msg)
+
+    def _on_undo_drop_equalize(self):
+        snap = getattr(self, "_drop_undo", None)
+        if not snap:
+            return
+        for did, pools in snap.items():
+            d = self.drop_db.get_duelist(did)
+            if d:
+                d.pools = {p: list(w) for p, w in pools.items()}
+        self._drop_undo = None
+        self.drop_undo_btn.configure(state=tk.DISABLED)
+        self._refresh_drops_table()
+        if hasattr(self, "missing_undo_btn"):
+            self.missing_undo_btn.configure(state=tk.DISABLED)
+            self._refresh_missing_drops()
+            self._on_reverse_search()
+        msg = f"Deshecha la última operación de igualación/alta de cartas ({len(snap)} oponente(s))."
         self.status_var.set(msg)
         self.log(msg)
 
@@ -1644,7 +2103,7 @@ class ROMSuiteGUI(tk.Tk):
                 mod_wa = mod_disc.extract_file(wa_k)
                 mod_exe = mod_disc.extract_file(slus_k) if slus_k else None
 
-                imported = self.drop_db.import_from_mod(mod_wa, mod_exe)
+                imported = self.drop_db.import_from_mod(mod_wa, mod_exe, include_deck=False)
 
                 def on_done():
                     self.progress_bar.stop()
@@ -1756,9 +2215,8 @@ class ROMSuiteGUI(tk.Tk):
 
         pool_map = {
             "S/A POW": "SA-POW",
-            "B/C/D POW": "BCD-POW",
+            "B/C/D": "BCD",
             "S/A TEC": "SA-TEC",
-            "B/C/D TEC": "BCD-TEC"
         }
         pool_name = pool_map.get(rank_badge, "SA-POW")
 
@@ -1844,18 +2302,13 @@ número de cartas defensivas usadas, etc.:
   • Rango D: 30 o más puntos de penalización (Crítico / Casi derrotado)
 
 --------------------------------------------------------------------------------
-3. ¿POR QUÉ EXISTEN 4 POOLS DE DROPS?
-El código de Forbidden Memories agrupa las calificaciones en 4 tablas por duelista:
+3. ¿POR QUÉ EXISTEN 3 POOLS DE DROPS (Y UN POOL DE MAZO)?
+El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su MAZO:
 
-  1. ⚡ SA-POW: Compartida por Rango S y Rango A en victoria ofensiva.
-     - Contiene los monstruos más fuertes (Dragones, Guerreros de alto ATK).
-  2. 🛡️ BCD-POW: Compartida por Rangos B, C y D en victoria ofensiva.
-     - Contiene monstruos regulares y piezas comunes.
-  3. 🧠 SA-TEC: Compartida por Rango S y Rango A en victoria técnica.
-     - Contiene las cartas mágicas y de equipo más codiciadas (Megamorph, Raigeki,
-       Bright Castle, Widespread Ruin).
-  4. 🧩 BCD-TEC: Compartida por Rangos B, C y D en victoria técnica.
-     - Contiene trampas y magias menores.
+  0. 🃏 Deck: el mazo del duelista (de aquí la IA arma sus cartas). NO es un drop.
+  1. ⚡ SA-POW: Rangos S y A con victoria ofensiva (POW).
+  2. 🛡️ BCD: Rangos B, C y D. Un único pool, sin distinción POW/TEC.
+  3. 🧠 SA-TEC: Rangos S y A con victoria técnica (TEC).
 
 --------------------------------------------------------------------------------
 4. MATEMÁTICA DEL DROP ENGINE Y EL MULTIPLICADOR x100
@@ -1933,6 +2386,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         )
         self.starter_pool_filter_cb.pack(side=tk.LEFT, padx=4)
         self.starter_pool_filter_cb.bind("<<ComboboxSelected>>", lambda e: self._filter_starter_cards_tree())
+        self._add_restore_menu(bar, "starter", [("Restaurar el pool filtrado…", self._restore_sel_starter_pool)])
 
         lbl_sum = tk.Label(
             bar,
@@ -1981,7 +2435,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         paned.add(left_frame, weight=3)
 
         tree_cols = ("id", "name", "pool", "weight", "pool_pct", "deck_prob", "expected")
-        self.starter_tree = ttk.Treeview(left_frame, columns=tree_cols, show="headings", selectmode="browse")
+        self.starter_tree = SortableTreeview(left_frame, columns=tree_cols, show="headings", selectmode="browse")
         self.starter_tree.heading("id", text="#")
         self.starter_tree.heading("name", text="Carta")
         self.starter_tree.heading("pool", text="Pool Asignado")
@@ -2718,7 +3172,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         paned.add(left_p, weight=3)
 
         cols = ("id", "name", "type", "stats", "pool_slots")
-        cat_tree = ttk.Treeview(left_p, columns=cols, show="headings", selectmode="browse")
+        cat_tree = SortableTreeview(left_p, columns=cols, show="headings", selectmode="browse")
         cat_tree.heading("id", text="#")
         cat_tree.heading("name", text="Nombre de Carta")
         cat_tree.heading("type", text="Tipo")
@@ -2998,7 +3452,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         ttk.Label(row1, text="Tipo de Carta:", width=18).pack(side=tk.LEFT)
         cur_tname = "Trap" if c.type_id == 21 else ("Magic" if c.type_id in (20, 23) else ("Ritual" if c.type_id == 22 else "Monster"))
         type_var = tk.StringVar(value=cur_tname)
-        type_combo = ttk.Combobox(row1, textvariable=type_var, values=["Magic", "Trap", "Ritual", "Equip", "Monster"], state="readonly", width=18)
+        type_combo = ttk.Combobox(row1, textvariable=type_var, values=[cur_tname], state="disabled", width=18)   # tipo bloqueado
         type_combo.pack(side=tk.LEFT, padx=4)
 
         # 2. Disparador / Trigger
@@ -3133,14 +3587,10 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         def apply_effect():
             chosen_type = type_var.get()
             chosen_desc = gen_text.get("1.0", tk.END).strip()
-            if chosen_type in CARD_TYPES:
-                self.curr_type_var.set(chosen_type)
             if hasattr(self, 'curr_desc_text'):
                 self.curr_desc_text.delete("1.0", tk.END)
                 self.curr_desc_text.insert("1.0", chosen_desc)
             if self.active_card:
-                if chosen_type in CARD_TYPES:
-                    self.active_card.type_id = CARD_TYPES.index(chosen_type)
                 self.active_card.description = chosen_desc
                 self._render_current_card_from_ui()
             win.destroy()
@@ -3313,15 +3763,15 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         self.field_fx_desc_lbl = tk.Label(fx_box, text="", font=("Segoe UI", 9), fg="#EDEDED", bg="#1E1E24", wraplength=270, justify=tk.LEFT)
         self.field_fx_desc_lbl.pack(anchor="w", pady=(0, 8))
 
-        wa_info_frame = ttk.LabelFrame(fx_box, text=" Región de Memoria en PS1 WA_MRG.MRG ")
+        wa_info_frame = ttk.LabelFrame(fx_box, text=" Alcance ")
         wa_info_frame.pack(fill=tk.X, pady=6)
-        self.field_wa_offset_lbl = tk.Label(wa_info_frame, text="Offset: 0x00B85000 | Stride: 481,280 bytes", font=("Consolas", 8), fg="#FFD700", bg="#1E1E24")
+        self.field_wa_offset_lbl = tk.Label(wa_info_frame, text="Solo configuración visual de la suite.\nNo se escribe nada en WA_MRG.MRG.", font=("Consolas", 8), fg="#FFD700", bg="#1E1E24")
         self.field_wa_offset_lbl.pack(anchor="w", padx=8, pady=6)
 
         fx_btn_row = ttk.Frame(fx_box)
         fx_btn_row.pack(fill=tk.X, pady=10)
         ttk.Button(fx_btn_row, text="💾 Guardar Cambios de Campo", style="Action.TButton", command=self._on_save_field_changes).pack(fill=tk.X, pady=2)
-        ttk.Button(fx_btn_row, text="🛠️ Sincronizar con WA_MRG.MRG", command=self._on_patch_fields_to_wa).pack(fill=tk.X, pady=2)
+        ttk.Button(fx_btn_row, text="ℹ️ ¿Se escribe en la ISO?", command=self._on_patch_fields_to_wa).pack(fill=tk.X, pady=2)
 
         self._refresh_fields_ui()
 
@@ -3363,7 +3813,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         if hasattr(self, 'field_fx_desc_lbl'):
             self.field_fx_desc_lbl.configure(text=fdata.description)
         if hasattr(self, 'field_wa_offset_lbl'):
-            self.field_wa_offset_lbl.configure(text=f"Arena {fid} en WA_MRG: 0x{fdata.wa_offset:08X}\nTamaño bloque: {ARENA_STRIDE:,} bytes (0x{ARENA_STRIDE:X})")
+            self.field_wa_offset_lbl.configure(text="Solo configuración visual de la suite.\nNo se escribe nada en WA_MRG.MRG.")
 
         # Resolve selected test monster
         m_disp = self.field_test_monster_var.get()
@@ -3516,10 +3966,10 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         messagebox.showinfo("Guardado", msg)
 
     def _on_patch_fields_to_wa(self):
-        msg = "Las 7 arenas de duelo están listas para ser inyectadas en DATA/WA_MRG.MRG al compilar la ROM."
+        msg = "Los campos de duelo son solo configuración visual de la suite (no se escriben en la ISO)."
         self.status_var.set(msg)
         self.log(msg)
-        messagebox.showinfo("Sincronización WA_MRG", f"{msg}\n\nOffset base: 0x00B85000 | Stride: 481,280 bytes (7 arenas).")
+        messagebox.showinfo("Campos de duelo", "Los campos de duelo son configuración visual de la suite: no se escriben en la ISO.")
 
     # ------------------------------------------------------------------
     # Color Studio & Suite Theme Tab
@@ -3818,13 +4268,13 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         drop_spin = ttk.Spinbox(drop_inner, from_=1, to=100, textvariable=self.drop_multiplier_var, width=6, font=("Segoe UI", 10))
         drop_spin.pack(side=tk.LEFT, padx=(10, 16))
 
-        ttk.Label(drop_inner, text="(Valores válidos: 1 a 100 cartas)", foreground="#A0A0A0").pack(side=tk.LEFT)
+        ttk.Label(drop_inner, text="(Valores válidos: 1 a 100 cartas; 1 = original)", foreground="#A0A0A0").pack(side=tk.LEFT)
 
         # Quick Presets
         presets_bar = ttk.Frame(drop_group)
         presets_bar.pack(fill=tk.X, padx=16, pady=(0, 10))
         ttk.Label(presets_bar, text="Presets Rápidos:", font=("Segoe UI", 9)).pack(side=tk.LEFT, padx=(0, 8))
-        for val, label in [("1", "x1 (Original)"), ("5", "x5"), ("10", "x10"), ("15", "x15 (Dream)"), ("50", "x50"), ("100", "x100 (Express)")]:
+        for val, label in [("1", "x1 (Original)"), ("5", "x5"), ("10", "x10"), ("15", "x15"), ("50", "x50"), ("100", "x100")]:
             btn = ttk.Button(presets_bar, text=label, width=13, command=lambda v=val: self.drop_multiplier_var.set(v))
             btn.pack(side=tk.LEFT, padx=3)
 
@@ -3835,33 +4285,126 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         opt_inner = ttk.Frame(opt_group)
         opt_inner.pack(fill=tk.X, padx=16, pady=12)
 
-        cb1 = ttk.Checkbutton(
-            opt_inner,
-            text="Pantalla de Victoria Nativa de Vanilla Express: Despliega la animación de victoria, rango y cartas sin sobrecarga de VRAM.",
-            variable=self.trunk_deposit_var
-        )
-        cb1.pack(anchor="w", pady=4)
+        ttk.Label(opt_inner, text="x1 = juego original: NO se instala el motor y no se toca nada de su zona. Con x2 o más se instala el motor multi-drop (zona libre de RAM, estilo Vanilla X5) y se copia a las 7 arenas del WA_MRG. "
+                                  "OJO: el motor de la suite (a diferencia del Vanilla X5 original) aún NO está probado en hardware/emulador: "
+                                  "pruébalo en tu consola con un duelo completo antes de invertir horas en un mod." ,wraplength=700).pack(anchor="w", pady=4)
 
-        cb2 = ttk.Checkbutton(
-            opt_inner,
-            text="Depósito Directo al Baúl: Muestra hasta 4 cartas en pantalla y deposita el resto directamente en el baúl para evitar cuelgues.",
-            variable=self.trunk_deposit_var
-        )
-        cb2.pack(anchor="w", pady=4)
+        mode_group = ttk.LabelFrame(container, text=" Motor de drops (solo x2 o más) ")
+        mode_group.pack(fill=tk.X, pady=8, padx=6)
+        mode_inner = ttk.Frame(mode_group)
+        mode_inner.pack(fill=tk.X, padx=16, pady=10)
+        ttk.Radiobutton(mode_inner, text="Motor de la suite (x2 a x100, configurable)", value="suite",
+                        variable=self.engine_mode_var, command=self._on_engine_mode_changed).pack(anchor="w")
 
-        cb3 = ttk.Checkbutton(
-            opt_inner,
-            text="Preservar IA y Estabilidad: Protege la ejecución de la IA en memoria para evitar congelamientos en el turno del CPU.",
-            variable=self.preserve_ai_var
-        )
-        cb3.pack(anchor="w", pady=4)
+        rm_group = ttk.LabelFrame(container, text=" Quitar motor de la ISO base ")
+        rm_group.pack(fill=tk.X, pady=8, padx=6)
+        rm_inner = ttk.Frame(rm_group)
+        rm_inner.pack(fill=tk.X, padx=16, pady=10)
+        ttk.Checkbutton(rm_inner, text="Quitar el motor de drops de la base al compilar (la ISO vuelve al juego original en esos bytes)",
+                        variable=self.remove_engine_var, command=self._on_engine_mode_changed).pack(anchor="w")
+        ttk.Label(rm_inner, text="Reconoce el motor de la suite (actual y versiones anteriores, p. ej. BellzMod 1.3) y el Vanilla X5 "
+                                 "original. Un motor desconocido no se toca. Con esta casilla activa se ignora el multiplicador.",
+                  foreground="#A0A0A0", wraplength=720).pack(anchor="w", pady=(4, 0))
 
-        cb4 = ttk.Checkbutton(
-            opt_inner,
-            text="Importar Dificultad de CPU y Fusiones del Mod: Aplica la agresividad de fusiones (hasta 75%) y combos de los 39 duelistas del mod.",
-            variable=self.import_cpu_ai_var
-        )
-        cb4.pack(anchor="w", pady=4)
+    def _on_engine_mode_changed(self):
+        if self.engine_mode_var.get() == "x5":
+            self.drop_multiplier_var.set("5")
+
+    # ------------------------------------------------------------------
+    # ☠ Zona de Peligro
+    # ------------------------------------------------------------------
+    def _build_danger_tab(self):
+        tab = ttk.Frame(self.notebook)
+        self.notebook.add(tab, text=" ☠ Zona de Peligro ")
+        container = ttk.Frame(tab)
+        container.pack(fill=tk.BOTH, expand=True, padx=20, pady=16)
+        tk.Label(container, anchor="w", justify=tk.LEFT, wraplength=900, font=("Segoe UI", 10, "bold"),
+                 fg="#FFFFFF", bg="#9B1C1C", padx=10, pady=8,
+                 text="Opciones que se salen de «minimamente invasiva»: pueden dejar la ISO sin funcionar en hardware real "
+                      "o en algunos emuladores. Están desactivadas por defecto y cada compilación que las use pide confirmación.").pack(fill=tk.X, pady=(0, 12))
+
+        g1 = ttk.LabelFrame(container, text=" Usar un mod importado como BASE del SLUS y WA_MRG ")
+        g1.pack(fill=tk.X, pady=6)
+        ttk.Checkbutton(g1, text="La ISO de salida será una copia del mod importado (todo su SLUS, IA y código) con tus ediciones por encima. "
+                                 "La suite no puede garantizar que siga siendo vanilla.",
+                        variable=self.import_cpu_ai_var).pack(anchor="w", padx=12, pady=8)
+
+        g2 = ttk.LabelFrame(container, text=" Bono de starchips por duelo (parche de código en el SLUS 0x126DC) ")
+        g2.pack(fill=tk.X, pady=6)
+        row = ttk.Frame(g2)
+        row.pack(fill=tk.X, padx=12, pady=8)
+        ttk.Label(row, text="Starchips extra por duelo (0 = desactivado, máx. 32767):").pack(side=tk.LEFT)
+        ttk.Entry(row, textvariable=self.starchip_bonus_var, width=8).pack(side=tk.LEFT, padx=8)
+
+        g3 = ttk.LabelFrame(container, text=" Pools de drop en formato de 8 bits (layout NO verificado) ")
+        g3.pack(fill=tk.X, pady=6)
+        ttk.Checkbutton(g3, text="Permitir grabar pools de drop cuando la base los guarda en 8 bits. Sin esta casilla la exportación se bloquea.",
+                        variable=self.allow_8bit_var).pack(anchor="w", padx=12, pady=8)
+
+    # ------------------------------------------------------------------
+    # Validación en tiempo real que BLOQUEA la exportación
+    # ------------------------------------------------------------------
+    def _current_engine_params(self):
+        try:
+            mult = int(str(self.drop_multiplier_var.get()).strip())
+        except ValueError:
+            mult = 0
+        if self.engine_mode_var.get() == "x5":
+            mult = 5
+        if self.remove_engine_var.get():
+            mult = 1
+        return mult
+
+    def _starchip_bonus_value(self):
+        raw = str(self.starchip_bonus_var.get()).strip() or "0"
+        if not raw.isdigit() or int(raw) > 0x7FFF:
+            return None
+        return int(raw)
+
+    def _collect_export_errors(self):
+        errors = list(collect_export_errors(
+            card_db=self.card_db, fusion_db=self.fusion_db, deck_db=self.deck_db, drop_db=self.drop_db,
+            starter_deck_db=self.starter_deck_db, drop_multiplier=self._current_engine_params(),
+            allow_8bit_drops=bool(self.allow_8bit_var.get())))
+        if self._starchip_bonus_value() is None:
+            errors.append(ExportIssue("Zona de Peligro", "El bono de starchips debe ser un entero entre 0 y 32767."))
+        return errors
+
+    def _export_check(self):
+        """Recalcula los errores bloqueantes, actualiza el aviso rojo y el botón de compilar."""
+        if not self.card_db.cards:
+            self.export_errors = []
+        else:
+            try:
+                self.export_errors = self._collect_export_errors()
+            except Exception as exc:
+                self.export_errors = [ExportIssue("Validación", f"Error al validar: {exc}")]
+        if self.export_errors:
+            first = "  |  ".join(str(e) for e in self.export_errors[:2])
+            self.export_banner_var.set(f"⛔ EXPORTACIÓN BLOQUEADA ({len(self.export_errors)} error(es)): {first}"
+                                       + (" …" if len(self.export_errors) > 2 else "") + "   (detalle: botón GENERAR NUEVA ROM)")
+            if not self.export_banner.winfo_ismapped():
+                self.export_banner.pack(fill=tk.X, padx=14, pady=(4, 0), before=self.notebook)
+        else:
+            self.export_banner_var.set("")
+            if self.export_banner.winfo_ismapped():
+                self.export_banner.pack_forget()
+        if not self._compiling:
+            self.compile_btn.configure(state=tk.DISABLED if self.export_errors else tk.NORMAL)
+
+    def _export_check_loop(self):
+        try:
+            self._export_check()
+        finally:
+            self.after(1200, self._export_check_loop)
+
+    def _set_compile_idle(self):
+        self._compiling = False
+        self._export_check()
+
+    def _show_export_errors(self):
+        messagebox.showerror("Exportación bloqueada",
+                             "No se puede exportar mientras haya estos errores:\n\n" + format_issues(self.export_errors, 25))
 
     def _build_logs_tab(self):
         tab = ttk.Frame(self.notebook)
@@ -3873,6 +4416,101 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         self.log_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(10, 0), pady=10)
         scroll.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 10), pady=10)
 
+    # ------------------------------------------------------------------
+    # Pre-changelog: qué cambiaría esta suite respecto a la ISO original
+    # ------------------------------------------------------------------
+    def _build_precl_tab(self):
+        tab = ttk.Frame(self.notebook)
+        self.notebook.add(tab, text=" 🧾 Pre-changelog ")
+
+        bar = ttk.Frame(tab)
+        bar.pack(fill=tk.X, padx=10, pady=(10, 4))
+        ttk.Button(bar, text="🔄 Cambios vs ISO original", style="Action.TButton",
+                   command=self._on_precl_analyze).pack(side=tk.LEFT, padx=3)
+        ttk.Button(bar, text="🧪 Simular compilación (bytes y advertencias)",
+                   command=self._on_precl_simulate).pack(side=tk.LEFT, padx=3)
+        ttk.Button(bar, text="💾 Guardar .md", command=self._on_precl_save).pack(side=tk.RIGHT, padx=3)
+        ttk.Label(tab, text="Lista SOLO lo que es distinto de la ISO original (necesitas «📜 Cargar ISO Original»). "
+                            "La simulación calcula los bytes que cambiaría una compilación y las advertencias, sin escribir ningún archivo.",
+                  wraplength=900, foreground="#A0A0A0").pack(anchor="w", padx=12)
+
+        self.precl_text = tk.Text(tab, bg="#121214", fg="#E0E0E0", font=("Consolas", 9), wrap=tk.WORD)
+        scroll = ttk.Scrollbar(tab, orient=tk.VERTICAL, command=self.precl_text.yview)
+        self.precl_text.configure(yscrollcommand=scroll.set)
+        self.precl_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(10, 0), pady=10)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 10), pady=10)
+
+    def _precl_set(self, text: str):
+        self.precl_text.delete("1.0", tk.END)
+        self.precl_text.insert("1.0", text)
+
+    def _on_precl_analyze(self):
+        if self.original_snapshot is None:
+            messagebox.showinfo("Pre-changelog", "Carga primero la ISO original con «📜 Cargar ISO Original».")
+            return
+        if not self.base_iso_path:
+            messagebox.showinfo("Pre-changelog", "Carga primero una ROM / ISO base.")
+            return
+        cur = take_snapshot(
+            card_db=self.card_db, fusion_db=self.fusion_db, deck_db=self.deck_db,
+            drop_db=self.drop_db, starter_deck_db=self.starter_deck_db,
+            graphics_db=self.graphics_db, field_spells_db=self.field_spells_db,
+        )
+        self._precl_set(render_pre_changelog(self.original_snapshot, cur))
+        self.status_var.set("Pre-changelog actualizado.")
+
+    def _on_precl_simulate(self):
+        if not self.base_iso_path or not os.path.isfile(self.base_iso_path):
+            messagebox.showinfo("Pre-changelog", "Carga primero una ROM / ISO base.")
+            return
+        try:
+            drop_mult = int(self.drop_multiplier_var.get())
+        except ValueError:
+            drop_mult = 1
+        self.status_var.set("Simulando compilación (no se escribe nada)...")
+
+        def task():
+            try:
+                res = DiscRecompiler.build(
+                    base_disc_path=self.base_iso_path,
+                    output_image_path=os.path.join(os.path.dirname(self.base_iso_path), "_simulacion_no_se_escribe.iso"),
+                    card_db=self.card_db, fusion_db=self.fusion_db, deck_db=self.deck_db, drop_db=self.drop_db,
+                    starter_deck_db=self.starter_deck_db, graphics_db=self.graphics_db,
+                    mod_disc_path=self.imported_mod_path if self.import_cpu_ai_var.get() else None,
+                    drop_multiplier=drop_mult, dry_run=True, restore_atan_table=self.restore_atan_table,
+                    starchip_bonus=self._starchip_bonus_value() or 0, engine_mode=self.engine_mode_var.get(),
+                    remove_engine=bool(self.remove_engine_var.get()), allow_8bit_drops=bool(self.allow_8bit_var.get()),
+                    title_picture=self.title_picture, title_dither=bool(self.title_dither_var.get()),
+                    title_write_wa=bool(self.title_write_wa_var.get()),
+                    title_background=getattr(self, 'title_background_spec', None),
+                )
+                lines = ["# Simulación de compilación (no se escribió ningún archivo)\n",
+                         f"Motor de drops: {res.engine_status or '—'} (x{drop_mult})\n"]
+                lines.append("## Bytes que cambiaría respecto a la base\n\n" + (res.diff_report_text or "(sin informe)") + "\n")
+                if res.blocked:
+                    lines.append("## ⛔ ERRORES QUE BLOQUEAN LA EXPORTACIÓN\n\n" + "\n".join(f"- {e}" for e in res.errors) + "\n")
+                if res.warnings:
+                    lines.append("## ADVERTENCIAS\n\n" + "\n".join(f"- {w}" for w in res.warnings) + "\n")
+                else:
+                    lines.append("## Advertencias\n\nNinguna.\n")
+                out = "\n".join(lines)
+                self.after(0, lambda: (self._precl_set(out), self.status_var.set("Simulación terminada: no se escribió nada.")))
+            except Exception as exc:
+                self.after(0, lambda e=exc: (self._precl_set(f"Error en la simulación: {e}"), self.status_var.set("Error en la simulación.")))
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _on_precl_save(self):
+        text = self.precl_text.get("1.0", tk.END).strip()
+        if not text:
+            messagebox.showinfo("Pre-changelog", "No hay nada que guardar todavía.")
+            return
+        path = filedialog.asksaveasfilename(title="Guardar pre-changelog", defaultextension=".md",
+                                            initialfile="pre_changelog.md", filetypes=[("Markdown", "*.md")])
+        if path:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+
     def log(self, text: str):
         try:
             if hasattr(self, 'log_text') and self.log_text.winfo_exists():
@@ -3880,6 +4518,238 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
                 self.log_text.see(tk.END)
         except Exception:
             pass
+
+    # ------------------------------------------------------------------
+    # Restaurar valores originales (usa la ISO original cargada como fuente)
+    # ------------------------------------------------------------------
+    def _restore_dbs(self):
+        return restore_core.Dbs(self.card_db, self.fusion_db, self.deck_db, self.drop_db, self.starter_deck_db)
+
+    def _restore_hint(self) -> str:
+        if self.original_snapshot is None:
+            return ("Desactivado: primero carga la ISO original con «📜 Cargar ISO Original» "
+                    "(arriba) para tener los valores de referencia.")
+        return (f"Copia de vuelta los valores de la ISO original cargada ({self.original_iso_name}). "
+                "Pide confirmación y se puede deshacer.")
+
+    def _add_restore_menu(self, parent, scope: str, options, side=tk.RIGHT):
+        """
+        Añade el menú «♻ Restaurar originales» a una pestaña.
+        options: lista de (etiqueta, fn); fn() devuelve (kwargs, descripción) o None si no hay selección.
+        Siempre se añade «toda la pestaña» y «deshacer».
+        """
+        mb = ttk.Menubutton(parent, text="♻ Restaurar originales ▾")
+        menu = tk.Menu(mb, tearoff=0)
+        for label, fn in options:
+            menu.add_command(label=label, command=lambda f=fn, l=label: self._on_restore_requested(scope, f))
+        menu.add_command(
+            label=f"Restaurar toda la pestaña ({restore_core.SCOPE_LABELS[scope]})…",
+            command=lambda: self._on_restore_requested(scope, lambda: ({}, "toda la pestaña")))
+        menu.add_separator()
+        menu.add_command(label="↩ Deshacer última restauración", command=self._on_undo_restore, state=tk.DISABLED)
+        mb["menu"] = menu
+        mb.pack(side=side, padx=4)
+        ToolTip(mb, self._restore_hint)
+        self._restore_menus.append((mb, menu))
+        self._update_restore_menus()
+        return mb
+
+    def _update_restore_menus(self):
+        ready = self.original_snapshot is not None
+        for mb, menu in self._restore_menus:
+            try:
+                mb.configure(state=tk.NORMAL if ready else tk.DISABLED)
+                menu.entryconfigure(menu.index("end"),
+                                    state=tk.NORMAL if self._restore_undo else tk.DISABLED)
+            except Exception:
+                pass
+
+    def _reset_restore_session(self):
+        self._restore_undo = None
+        self.restore_events = []
+        self._update_restore_menus()
+
+    def _apply_restore(self, scope: str, snap, kw: dict):
+        dbs = self._restore_dbs()
+        if scope == "cards":
+            return restore_core.restore_cards(dbs.card_db, snap, ids=kw.get("ids"))
+        if scope == "fusions":
+            return restore_core.restore_fusions(dbs.fusion_db, snap, pairs=kw.get("pairs"))
+        if scope == "opponents":
+            return restore_core.restore_opponents(dbs.deck_db, dbs.drop_db, snap, duelist_ids=kw.get("ids"))
+        if scope == "drops":
+            return restore_core.restore_drops(dbs.drop_db, snap, duelist_ids=kw.get("ids"), pools=kw.get("pools"))
+        return restore_core.restore_starter(dbs.starter_db, snap, pool_indexes=kw.get("pools"))
+
+    def _on_restore_requested(self, scope: str, selection_fn):
+        snap = self.original_snapshot
+        if snap is None:
+            messagebox.showinfo("Restaurar originales", self._restore_hint())
+            return
+        if not restore_core.has_original_for(snap, scope):
+            messagebox.showwarning("Restaurar originales",
+                                   "La ISO original cargada no contiene datos para este ámbito.")
+            return
+        req = selection_fn()
+        if req is None:
+            return
+        kw, desc = req
+        dbs = self._restore_dbs()
+        pre = restore_core.capture_state(dbs)
+        res = self._apply_restore(scope, snap, kw)   # solo en memoria; se revierte si no se confirma
+        if res.changed == 0 and not res.failed:
+            messagebox.showinfo("Restaurar originales",
+                                f"Nada que restaurar: {desc} ya coincide con la ISO original ({self.original_iso_name}).")
+            return
+        ok = messagebox.askyesno(
+            "Confirmar restauración",
+            f"Se restaurarán valores desde «{self.original_iso_name}» ({desc}):\n\n"
+            f"{restore_core.describe(res)}\n\n"
+            "Esto reemplaza tus ediciones actuales en ese ámbito. "
+            "Después podrás usar «Deshacer última restauración».\n\n¿Continuar?")
+        if not ok:
+            restore_core.apply_state(dbs, pre, [scope])
+            self._refresh_after_restore(scope)
+            return
+        event = f"{res.label} — {desc}: {res.changed} elemento(s) restaurado(s) a los valores de la ISO original"
+        self._restore_undo = {"scope": scope, "pre": pre, "event": event}
+        self.restore_events.append(event)
+        self._update_restore_menus()
+        self._refresh_after_restore(scope)
+        self.log("RESTAURAR ORIGINALES: " + restore_core.describe(res, limit=40).replace("\n", " | "))
+        self.status_var.set(f"Restaurado: {res.summary()}")
+        if res.failed:
+            messagebox.showwarning("Restaurar originales",
+                                   "Algunos elementos no se pudieron restaurar:\n" + "\n".join(res.failed[:10]))
+
+    def _on_undo_restore(self):
+        st = self._restore_undo
+        if not st:
+            return
+        restore_core.apply_state(self._restore_dbs(), st["pre"], [st["scope"]])
+        if st["event"] in self.restore_events:
+            self.restore_events.remove(st["event"])
+        self._restore_undo = None
+        self._update_restore_menus()
+        self._refresh_after_restore(st["scope"])
+        self.status_var.set("Restauración deshecha.")
+        self.log("RESTAURAR ORIGINALES: restauración deshecha (" + restore_core.SCOPE_LABELS[st["scope"]] + ").")
+
+    def _refresh_after_restore(self, scope: str):
+        try:
+            if scope == "cards":
+                sel = list(self.cards_tree.selection())
+                self._filter_cards_tree()
+                for i in sel:
+                    if self.cards_tree.exists(i):
+                        self.cards_tree.selection_add(i)
+                if self.cards_tree.selection():
+                    self._on_card_selected(None)
+                self._render_current_card()
+            elif scope == "fusions":
+                self._filter_fusions_tree()
+                self.fusions_count_var.set(f"Fusiones: {len(self.fusion_db.fusions):,}")
+                self._refresh_opponent_fusions_view()
+            elif scope == "opponents":
+                cur = self.active_deck.duelist_id if self.active_deck else None
+                self._populate_opponents_tree()
+                if cur is not None and self.opp_tree.exists(str(cur)):
+                    self.opp_tree.selection_set(str(cur))
+                    self._on_opponent_selected()
+            elif scope == "drops":
+                self._refresh_drops_table()
+            elif scope == "starter":
+                self._refresh_starter_deck_table()
+        except Exception as e:
+            self.log(f"AVISO: no se pudo refrescar la vista tras restaurar: {e}")
+
+    # -- selecciones por pestaña --
+    def _restore_sel_cards(self):
+        ids = [int(i) for i in self.cards_tree.selection()]
+        if not ids:
+            messagebox.showinfo("Restaurar originales", "Selecciona una o más cartas en la lista.")
+            return None
+        return {"ids": ids}, f"{len(ids)} carta(s) seleccionada(s)"
+
+    def _restore_sel_fusions(self):
+        pairs = []
+        for iid in self.fusions_tree.selection():
+            vals = self.fusions_tree.item(iid).get("values", [])
+            try:
+                pairs.append((int(str(vals[0]).split()[0].replace("#", "")),
+                              int(str(vals[1]).split()[0].replace("#", ""))))
+            except (ValueError, IndexError):
+                continue
+        if not pairs:
+            messagebox.showinfo("Restaurar originales", "Selecciona una o más fusiones en la lista.")
+            return None
+        return {"pairs": pairs}, f"{len(pairs)} fusión(es) seleccionada(s)"
+
+    def _restore_sel_opponent(self):
+        sel = self.opp_tree.selection()
+        if not sel:
+            messagebox.showinfo("Restaurar originales", "Selecciona un oponente en la lista.")
+            return None
+        did = int(sel[0])
+        deck = self.deck_db.get(did)
+        return {"ids": [did]}, f"mazo (pool Deck) de {deck.name if deck else did}"
+
+    def _restore_sel_drop_pool(self):
+        pool = getattr(self, "selected_drop_pool", None)
+        d = self.drop_db.get_duelist(self.selected_drop_duelist_id)
+        if d is None or pool not in POOL_NAMES:
+            messagebox.showinfo("Restaurar originales", "Selecciona un oponente y una calificación (pool) de drops.")
+            return None
+        return {"ids": [d.duelist_id], "pools": [pool]}, f"pool {pool} de {d.name}"
+
+    def _restore_sel_drop_duelist(self):
+        d = self.drop_db.get_duelist(self.selected_drop_duelist_id)
+        if d is None:
+            messagebox.showinfo("Restaurar originales", "Selecciona un oponente en la lista.")
+            return None
+        return {"ids": [d.duelist_id]}, f"los 3 pools de drop de {d.name}"
+
+    def _restore_sel_starter_pool(self):
+        p = self._parse_selected_pool_filter()
+        if p is None:
+            messagebox.showinfo("Restaurar originales",
+                                "Elige un pool concreto en el filtro «Pool:» para restaurar solo ese pool.")
+            return None
+        return {"pools": [p]}, f"pool {p} del mazo inicial"
+
+    def _on_load_original_iso(self):
+        path = filedialog.askopenfilename(
+            title="Seleccionar la ISO ORIGINAL de Yu-Gi-Oh! Forbidden Memories (SLUS-01411)",
+            filetypes=[("Imágenes de Disco PS1", "*.iso *.bin *.img"), ("Todos los archivos", "*.*")]
+        )
+        if not path:
+            return
+        self.status_var.set(f"Leyendo ISO original {os.path.basename(path)} como referencia...")
+        self.progress_bar.configure(mode="indeterminate")
+        self.progress_bar.start(10)
+
+        def task():
+            try:
+                snap = snapshot_from_iso(path)
+
+                def on_done():
+                    self.progress_bar.stop()
+                    self.progress_bar.configure(mode="determinate", value=100)
+                    self.original_snapshot = snap
+                    self.original_iso_name = os.path.basename(path)
+                    self.status_var.set(f"ISO original cargada como referencia: {self.original_iso_name}")
+                    self.log(f"ISO original de referencia cargada: {path}")
+                    self._update_restore_menus()
+                self.after(0, on_done)
+            except Exception as e:
+                def on_error(err=e):
+                    self.progress_bar.stop()
+                    self.status_var.set("Error al leer la ISO original.")
+                    self.log(f"ERROR: {str(err)}")
+                    messagebox.showerror("Error", f"No se pudo leer la ISO original:\n{str(err)}")
+                self.after(0, on_error)
+
+        threading.Thread(target=task, daemon=True).start()
 
     def _on_browse_base_iso(self):
         path = filedialog.askopenfilename(
@@ -3917,11 +4787,17 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
                 self.deck_db.load_from_wa_and_exe(wa_bytes, exe_bytes)
                 d_count = self.drop_db.load_from_wa(wa_bytes, exe_bytes)
                 s_count = self.starter_deck_db.load_from_wa(wa_bytes)
-                if s_count == 0:
-                    s_count = self.starter_deck_db.load_from_exe(exe_bytes)
                 self.graphics_db.set_wa_data(wa_bytes)
+                atan_ok = atan_table_is_vanilla(exe_bytes)
+                atan_bad = 0 if atan_ok else atan_table_diff_bytes(exe_bytes)
 
                 self.base_iso_path = path
+                # Foto del estado recién cargado: el changelog se calcula contra ella.
+                self.baseline_snapshot = take_snapshot(
+                    card_db=self.card_db, fusion_db=self.fusion_db, deck_db=self.deck_db,
+                    drop_db=self.drop_db, starter_deck_db=self.starter_deck_db,
+                    graphics_db=self.graphics_db, field_spells_db=self.field_spells_db,
+                )
 
                 def on_done():
                     self.progress_bar.stop()
@@ -3930,7 +4806,12 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
                     self.status_var.set(f"Cargado: {os.path.basename(path)} ({c_count} cartas, {f_count:,} fusiones, {d_count} drops, {s_count} starter slots)")
                     self.cards_count_var.set(f"Cartas: {c_count} / 722")
                     self.fusions_count_var.set(f"Fusiones: {f_count:,}")
-                    self.log(f"Base de datos cargada con éxito: {c_count} cartas, {f_count:,} fusiones, 39 mazos, 39 drops, {s_count} starter slots.")
+                    self.log(f"Base de datos cargada con éxito: {c_count} cartas, {f_count:,} fusiones, 39 mazos (pool Deck), 39 drops, {s_count} starter slots.")
+                    self._report_drop_layout_warnings()
+                    self._reset_restore_session()
+                    self.restore_atan_table = False
+                    if not atan_ok:
+                        self._ask_restore_atan(os.path.basename(path), atan_bad)
                     self._populate_cards_tree()
                     self._populate_fusions_tree()
                     self._populate_opponents_tree()
@@ -3941,6 +4822,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
                         self.opp_tree.selection_set("1")
                         self._on_opponent_selected()
                     self._render_current_card()
+                    self._schedule_text_capacity_check()
 
                 try:
                     self.after(0, on_done)
@@ -3974,16 +4856,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
                 "",
                 tk.END,
                 iid=str(card_id),
-                values=(
-                    f"#{c.card_id:03d}",
-                    c.name,
-                    c.atk,
-                    c.def_,
-                    c.type_name,
-                    c.gs1_name,
-                    c.gs2_name,
-                    f"{c.star_cost:,}"
-                )
+                values=self._card_row_values(c)
             )
 
     def _filter_cards_tree(self):
@@ -4007,26 +4880,174 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
                 "",
                 tk.END,
                 iid=str(card_id),
-                values=(
-                    f"#{c.card_id:03d}",
-                    c.name,
-                    c.atk,
-                    c.def_,
-                    c.type_name,
-                    c.gs1_name,
-                    c.gs2_name,
-                    f"{c.star_cost:,}"
-                )
+                values=self._card_row_values(c)
             )
             matched += 1
 
         self.cards_count_var.set(f"Filtradas: {matched} / 722")
 
+    NO_PASSWORD_VALUES = ("00000000", "fffffffe", "ffffffff")
+
+    def _card_row_values(self, c):
+        pw = (c.password or "").lower()
+        pw_txt = "— sin password" if (not pw or pw in self.NO_PASSWORD_VALUES) else c.password
+        return (
+            f"#{c.card_id:03d}", c.name, c.atk, c.def_, c.type_name,
+            c.gs1_name, c.gs2_name, f"{c.star_cost:,}", pw_txt
+        )
+
+    def _on_cards_tree_right_click(self, event):
+        row = self.cards_tree.identify_row(event.y)
+        if row and row not in self.cards_tree.selection():
+            self.cards_tree.selection_set(row)
+        sel = self.cards_tree.selection()
+        menu = tk.Menu(self, tearoff=0)
+        if sel:
+            menu.add_command(
+                label=f"✏️ Edición en lote ({len(sel)} carta{'s' if len(sel) != 1 else ''})…",
+                command=self._open_bulk_edit_dialog)
+        menu.add_command(label="Seleccionar todas las visibles",
+                         command=lambda: self.cards_tree.selection_set(self.cards_tree.get_children()))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def _open_bulk_edit_dialog(self):
+        ids = [int(i) for i in self.cards_tree.selection()]
+        if not ids:
+            messagebox.showinfo("Atención", "Selecciona una o más cartas primero.")
+            return
+
+        dlg = tk.Toplevel(self)
+        dlg.title("✏️ Edición en lote")
+        dlg.geometry("560x430")
+        dlg.configure(bg="#1E1E24")
+        dlg.transient(self)
+        dlg.grab_set()
+
+        tk.Label(dlg, text=f"✏️ Editar {len(ids)} carta(s) a la vez", font=("Segoe UI", 12, "bold"),
+                 fg="#00D2FF", bg="#1E1E24").pack(pady=(12, 2))
+        tk.Label(dlg, text="Marca los campos a modificar. Los demás quedan intactos.",
+                 font=("Segoe UI", 9), fg="#A0A0A0", bg="#1E1E24").pack(pady=(0, 8))
+
+        form = ttk.Frame(dlg)
+        form.pack(fill=tk.BOTH, expand=True, padx=20)
+
+        MODES = ["Establecer valor", "Sumar / restar", "Multiplicar (%)"]
+        numeric = [("atk", "ATK"), ("def", "DEF"), ("cost", "Coste (Star Chips)")]
+        rows = {}
+        for r, (key, label) in enumerate(numeric):
+            en = tk.BooleanVar(value=False)
+            mode = tk.StringVar(value=MODES[0])
+            val = tk.StringVar(value="")
+            ttk.Checkbutton(form, text=label, variable=en).grid(row=r, column=0, sticky="w", pady=4)
+            ttk.Combobox(form, textvariable=mode, values=MODES, state="readonly", width=16).grid(row=r, column=1, padx=8)
+            ttk.Entry(form, textvariable=val, width=12).grid(row=r, column=2)
+            rows[key] = (en, mode, val)
+
+        # El tipo de carta NO se edita (efectos y tablas del juego van por id/clase): solo se muestra.
+        choices = [("gs1", "Estrella 1", GUARDIAN_STARS), ("gs2", "Estrella 2", GUARDIAN_STARS)]
+        crow = {}
+        for r, (key, label, opts) in enumerate(choices, start=len(numeric)):
+            en = tk.BooleanVar(value=False)
+            val = tk.StringVar(value=opts[0])
+            ttk.Checkbutton(form, text=label, variable=en).grid(row=r, column=0, sticky="w", pady=4)
+            ttk.Combobox(form, textvariable=val, values=list(opts), state="readonly", width=20).grid(
+                row=r, column=1, columnspan=2, sticky="w", padx=8)
+            crow[key] = (en, val)
+
+        tk.Label(dlg, text="ATK/DEF se redondean a múltiplos de 10 (0–5110), igual que en la edición individual.",
+                 font=("Segoe UI", 8), fg="#808090", bg="#1E1E24").pack(pady=(4, 0))
+
+        def apply():
+            ops = {}
+            try:
+                for key, _label in numeric:
+                    en, mode, val = rows[key]
+                    if en.get():
+                        txt = val.get().strip().replace(",", "")
+                        if not re.fullmatch(r"[+-]?\d+(\.\d+)?", txt):
+                            raise ValueError(f"Valor no numérico en «{dict(numeric)[key]}»: {val.get()!r}")
+                        ops[key] = (MODES.index(mode.get()), float(txt))
+                for key, _label, opts in choices:
+                    en, val = crow[key]
+                    if en.get():
+                        ops[key] = (3, opts.index(val.get()))
+            except ValueError as e:
+                messagebox.showerror("Error", str(e), parent=dlg)
+                return
+            if not ops:
+                messagebox.showinfo("Atención", "No marcaste ningún campo.", parent=dlg)
+                return
+            if not messagebox.askyesno(
+                    "Confirmar edición en lote",
+                    f"Se modificarán {len(ids)} carta(s) en memoria. ¿Continuar?\n\n"
+                    "(Podrás revisar el resultado en el changelog al compilar.)", parent=dlg):
+                return
+            changed = self._apply_bulk_card_edit(ids, ops)
+            dlg.destroy()
+            self.status_var.set(f"Edición en lote: {changed} de {len(ids)} carta(s) modificadas.")
+
+        btn_bar = ttk.Frame(dlg)
+        btn_bar.pack(fill=tk.X, padx=20, pady=14)
+        ttk.Button(btn_bar, text="✅ Aplicar a todas", style="Action.TButton", command=apply).pack(side=tk.RIGHT)
+        ttk.Button(btn_bar, text="Cancelar", command=dlg.destroy).pack(side=tk.RIGHT, padx=8)
+
+    def _apply_bulk_card_edit(self, ids, ops) -> int:
+        """ops: {campo: (modo, valor)}; modo 0=establecer, 1=sumar, 2=multiplicar %, 3=índice de lista."""
+        def num(old, mode, v):
+            if mode == 0:
+                return int(v)
+            if mode == 1:
+                return int(old + v)
+            return int(round(old * v / 100.0))
+
+        changed = 0
+        for cid in ids:
+            c = self.card_db.get(cid)
+            if not c:
+                continue
+            before = (c.atk, c.def_, c.type_id, c.gs1, c.gs2, c.star_cost)
+            if "atk" in ops:
+                c.atk = max(0, min(5110, (num(c.atk, *ops["atk"]) // 10) * 10))
+            if "def" in ops:
+                c.def_ = max(0, min(5110, (num(c.def_, *ops["def"]) // 10) * 10))
+            if "cost" in ops:
+                c.star_cost = max(0, min(999999, num(c.star_cost, *ops["cost"])))
+            if "type" in ops:
+                c.type_id = ops["type"][1]
+            if "gs1" in ops:
+                c.gs1 = ops["gs1"][1]
+            if "gs2" in ops:
+                c.gs2 = ops["gs2"][1]
+            if before != (c.atk, c.def_, c.type_id, c.gs1, c.gs2, c.star_cost):
+                changed += 1
+            if self.cards_tree.exists(str(cid)):
+                self.cards_tree.item(str(cid), values=self._card_row_values(c))
+        self.log(f"Edición en lote: {changed}/{len(ids)} carta(s) modificadas "
+                 f"({', '.join(sorted(ops))}); IDs: {', '.join(str(i) for i in ids[:30])}"
+                 + (" …" if len(ids) > 30 else ""))
+        # refrescar el editor si la carta activa fue afectada
+        if self.active_card and self.active_card.card_id in ids:
+            c = self.active_card
+            self.curr_atk_var.set(str(c.atk))
+            self.curr_def_var.set(str(c.def_))
+            self.curr_type_var.set(c.type_name)
+            self.curr_gs1_var.set(c.gs1_name)
+            self.curr_gs2_var.set(c.gs2_name)
+            self.curr_cost_var.set(str(c.star_cost))
+            self._render_current_card()
+        return changed
+
     def _on_card_selected(self, event):
         sel = self.cards_tree.selection()
         if not sel:
             return
-        card_id = int(sel[0])
+        if len(sel) > 1:
+            self.status_var.set(f"{len(sel)} cartas seleccionadas — clic derecho para edición en lote.")
+        focus = self.cards_tree.focus()
+        card_id = int(focus if focus in sel else sel[0])
         c = self.card_db.get(card_id)
         if not c:
             return
@@ -4041,9 +5062,11 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         self.curr_gs2_var.set(c.gs2_name)
         self.curr_password_var.set(c.password)
         self.curr_cost_var.set(str(c.star_cost))
+        self.after(50, self._update_card_form_hint)
         if hasattr(self, 'curr_desc_text'):
             self.curr_desc_text.delete("1.0", tk.END)
             self.curr_desc_text.insert("1.0", c.description or "")
+        self._update_card_form_hint()
         self.card_renderer.set_custom_image("")
         self._render_current_card()
 
@@ -4051,10 +5074,103 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         if self.active_card and hasattr(self, 'curr_desc_text'):
             self.active_card.description = self.curr_desc_text.get("1.0", tk.END).strip()
             self._render_current_card_from_ui()
+            self._schedule_text_capacity_check()
+
+    def _schedule_text_capacity_check(self):
+        """Revisa (con retardo) si las descripciones y nombres siguen cabiendo en el SLUS."""
+        try:
+            if self._text_capacity_job is not None:
+                self.after_cancel(self._text_capacity_job)
+            self._text_capacity_job = self.after(400, self._refresh_text_capacity)
+        except Exception:
+            pass
+
+    def _refresh_text_capacity(self):
+        self._text_capacity_job = None
+        try:
+            issues = self.card_db.check_text_capacity()
+        except Exception as exc:
+            self.text_capacity_var.set(f"No se pudo comprobar el espacio de textos: {exc}")
+            return
+        if issues:
+            self.text_capacity_lbl.configure(fg="#FF5555")
+            self.text_capacity_var.set("⚠ " + " | ".join(i["msg"] for i in issues[:3]) +
+                                       (f" (+{len(issues) - 3} más)" if len(issues) > 3 else "") +
+                                       " Acorta los textos antes de compilar.")
+        else:
+            self.text_capacity_lbl.configure(fg="#A0A0A0")
+            self.text_capacity_var.set("Espacio de textos del SLUS: OK")
+
+    def _card_form_problems(self):
+        """Problemas de los valores escritos en el formulario de la carta (lo que NO se puede guardar ni exportar)."""
+        out = []
+        c = self.active_card
+        if not c:
+            return out
+        raw_atk = self.curr_atk_var.get().strip()
+        raw_def = self.curr_def_var.get().strip()
+        for label, raw in (("ATK", raw_atk), ("DEF", raw_def)):
+            if not raw.isdigit():
+                out.append(f"{label} debe ser un número entero")
+            elif int(raw) > 5110 or int(raw) % 10:
+                out.append(f"{label} {raw}: 0-5110 y múltiplo de 10")
+        raw_cost = self.curr_cost_var.get().strip().replace(",", "")
+        if not raw_cost.isdigit() or int(raw_cost) > 999999:
+            out.append("el coste debe ser un entero entre 0 y 999999")
+        pwd = self.curr_password_var.get().strip()
+        pp = password_problem(pwd)
+        if pp:
+            out.append(pp)
+        else:
+            others = [oid for oid, oc in self.card_db.cards.items() if oid != c.card_id and oc.password == pwd]
+            if others and pwd not in ("fffffffe", "00000000"):
+                out.append(f"la contraseña {pwd} ya la tiene la carta #{others[0]:03d}")
+        name = self.curr_name_var.get().strip()
+        if not name:
+            out.append("el nombre no puede estar vacío")
+        else:
+            bad = unsupported_chars(name)
+            if bad:
+                out.append("el nombre tiene caracteres que el juego no puede mostrar: " + " ".join(repr(b) for b in bad[:5]))
+            if text_letters(name) > NAME_MAX_LETTERS:
+                out.append(f"el nombre tiene {text_letters(name)} letras (máximo {NAME_MAX_LETTERS})")
+        if hasattr(self, 'curr_desc_text'):
+            dn = text_letters(self.curr_desc_text.get("1.0", tk.END).strip())
+            if dn > DESC_MAX_LETTERS:
+                out.append(f"la descripción tiene {dn} letras (máximo {DESC_MAX_LETTERS})")
+            bad = unsupported_chars(self.curr_desc_text.get("1.0", tk.END).strip(), allow_newline_and_tags=True)
+            if bad:
+                out.append("la descripción tiene caracteres que el juego no puede mostrar: " + " ".join(repr(b) for b in bad[:5]))
+        return out
+
+    def _update_text_counters(self):
+        """Contadores de letras (nombre y descripción) con el límite real de las cajas de texto del juego."""
+        try:
+            n = text_letters(self.curr_name_var.get().strip())
+            d = text_letters(self.curr_desc_text.get("1.0", tk.END).strip()) if hasattr(self, 'curr_desc_text') else 0
+            for lbl, val, mx in ((getattr(self, 'name_count_lbl', None), n, NAME_MAX_LETTERS),
+                                 (getattr(self, 'desc_count_lbl', None), d, DESC_MAX_LETTERS)):
+                if lbl is not None:
+                    lbl.configure(text=f"{val}/{mx}", fg=("#FF5555" if val > mx else ("#FFB347" if val > mx * 0.9 else "#A0A0A0")))
+        except Exception:
+            pass
+
+    def _update_card_form_hint(self):
+        if not hasattr(self, 'card_form_var'):
+            return
+        self._update_text_counters()
+        probs = self._card_form_problems()
+        self.card_form_var.set(("⛔ No se puede guardar/exportar: " + "; ".join(probs) + ".") if probs else "")
 
     def _on_save_card_changes(self):
         if not self.active_card:
             messagebox.showinfo("Atención", "Por favor selecciona una carta primero.")
+            return
+
+        probs = self._card_form_problems()
+        if probs:
+            self._update_card_form_hint()
+            messagebox.showerror("Valores no válidos", "No se guardó la carta:\n\n" + "\n".join(f"• {p}" for p in probs))
             return
 
         try:
@@ -4067,8 +5183,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
             new_cost = int(self.curr_cost_var.get().strip().replace(",", ""))
             pwd = self.curr_password_var.get().strip()
 
-            type_name = self.curr_type_var.get()
-            type_id = CARD_TYPES.index(type_name) if type_name in CARD_TYPES else self.active_card.type_id
+            type_id = self.active_card.type_id   # el tipo no es editable
 
             gs1_name = self.curr_gs1_var.get()
             gs1_id = GUARDIAN_STARS.index(gs1_name) if gs1_name in GUARDIAN_STARS else self.active_card.gs1
@@ -4081,7 +5196,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
             self.active_card.type_id = type_id
             self.active_card.gs1 = gs1_id
             self.active_card.gs2 = gs2_id
-            self.active_card.password = pwd.zfill(8)[:8]
+            self.active_card.password = pwd
             self.active_card.star_cost = max(0, min(999999, new_cost))
             if hasattr(self, 'curr_desc_text'):
                 self.active_card.description = self.curr_desc_text.get("1.0", tk.END).strip()
@@ -4090,19 +5205,11 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
             if self.cards_tree.exists(str(self.active_card.card_id)):
                 self.cards_tree.item(
                     str(self.active_card.card_id),
-                    values=(
-                        f"#{self.active_card.card_id:03d}",
-                        self.active_card.name,
-                        self.active_card.atk,
-                        self.active_card.def_,
-                        self.active_card.type_name,
-                        self.active_card.gs1_name,
-                        self.active_card.gs2_name,
-                        f"{self.active_card.star_cost:,}"
-                    )
+                    values=self._card_row_values(self.active_card)
                 )
             self._render_current_card()
             self.status_var.set(f"Carta #{self.active_card.card_id:03d} actualizada con éxito en memoria.")
+            self._schedule_text_capacity_check()
             self.log(f"Carta #{self.active_card.card_id:03d} ({self.active_card.name}) guardada: ATK={self.active_card.atk}, DEF={self.active_card.def_}")
         except Exception as e:
             messagebox.showerror("Error al guardar carta", f"Valores numéricos no válidos: {str(e)}")
@@ -4115,6 +5222,8 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
 
     def _render_current_card_from_ui(self, _event=None):
         """Live updates the visual card from active UI entries as the user types."""
+        self._update_card_form_hint()
+        self._schedule_text_capacity_check()
         if not self.active_card or not hasattr(self, 'card_renderer'):
             return
         try:
@@ -4123,8 +5232,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
             atk = int(raw_atk) if raw_atk.isdigit() else self.active_card.atk
             def_ = int(raw_def) if raw_def.isdigit() else self.active_card.def_
 
-            type_name = self.curr_type_var.get()
-            type_id = CARD_TYPES.index(type_name) if type_name in CARD_TYPES else self.active_card.type_id
+            type_id = self.active_card.type_id   # el tipo no es editable
 
             gs1_name = self.curr_gs1_var.get()
             gs1_id = GUARDIAN_STARS.index(gs1_name) if gs1_name in GUARDIAN_STARS else self.active_card.gs1
@@ -4207,8 +5315,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
             atk = int(raw_atk) if raw_atk.isdigit() else self.active_card.atk
             def_ = int(raw_def) if raw_def.isdigit() else self.active_card.def_
 
-            type_name = self.curr_type_var.get()
-            type_id = CARD_TYPES.index(type_name) if type_name in CARD_TYPES else self.active_card.type_id
+            type_id = self.active_card.type_id   # el tipo no es editable
 
             temp_c = Card(
                 card_id=self.active_card.card_id,
@@ -4564,8 +5671,16 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
                 self._on_fusion_selected()
 
     def _on_import_mod_dialog(self):
+        if not messagebox.askyesno(
+            "Importar MOD completo",
+            "Esto importa TODO el contenido del mod a la suite: cartas, fusiones, drops y mazos (pool Deck), "
+            "mazo inicial y la arte (solo para vista previa).\n\n"
+            "Se SOBRESCRIBEN tus ediciones actuales no compiladas.\n"
+            "No se escribe nada en ninguna ISO hasta que compiles.\n\n¿Continuar?"
+        ):
+            return
         path = filedialog.askopenfilename(
-            title="Seleccionar Mod a Importar (ej. Dream Mod 15x)",
+            title="Seleccionar Mod a Importar (ej. Möller's Mod)",
             filetypes=[("Imágenes de Disco PS1", "*.iso *.bin *.img"), ("Todos los archivos", "*.*")]
         )
         if not path:
@@ -4590,15 +5705,14 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
 
                 mod_exe = mod_disc.extract_file(slus_key)
                 mod_wa = mod_disc.extract_file(wa_key)
+                mod_atan_ok = atan_table_is_vanilla(mod_exe)
+                mod_atan_bad = 0 if mod_atan_ok else atan_table_diff_bytes(mod_exe)
 
                 # 1. Import Cards
                 self.card_db.import_cards_from_mod(mod_exe, mod_wa)
 
                 # 2. Import Fusions
                 f_count = self.fusion_db.import_from_mod_wa(mod_wa)
-
-                # 3. Import Decks & Difficulty
-                deck_count = self.deck_db.import_from_mod(mod_wa, mod_exe)
 
                 # 4. Import Drops (39 duelists, all 4 rank pools)
                 drop_count = self.drop_db.import_from_mod(mod_wa, mod_exe)
@@ -4614,10 +5728,16 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
                 def on_done():
                     self.progress_bar.stop()
                     self.progress_bar.configure(mode="determinate", value=100)
-                    drop_fmt = "16-bit (Dream Mod)" if self.drop_db.is_16bit else "8-bit (Vanilla/Estándar)"
-                    self.status_var.set(f"¡Importación completa! 722 cartas, {f_count:,} fusiones, {deck_count} mazos, {drop_count} drops, {s_count} starter slots.")
+                    drop_fmt = "16-bit (Vanilla/mods)" if self.drop_db.is_16bit else "8-bit (Vanilla/Estándar)"
+                    self.status_var.set(f"¡Importación completa! 722 cartas, {f_count:,} fusiones, {drop_count} drops, {s_count} starter slots.")
                     self.fusions_count_var.set(f"Fusiones: {f_count:,}")
                     self.log(f"Importados con éxito datos de {os.path.basename(path)}.")
+                    self._restore_undo = None
+                    self._update_restore_menus()
+                    self._report_drop_layout_warnings()
+                    if not mod_atan_ok and self.import_cpu_ai_var.get():
+                        # El ejecutable del mod será la base del build: ofrecer restaurar la tabla atan
+                        self._ask_restore_atan(os.path.basename(path), mod_atan_bad)
                     self._populate_cards_tree()
                     self._populate_fusions_tree()
                     self._populate_opponents_tree()
@@ -4633,10 +5753,9 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
                         f"Se han importado con éxito todos los componentes de {os.path.basename(path)}:\n\n"
                         f"• 722 Cartas (estadísticas, nombres, guardian stars, contraseñas y costes)\n"
                         f"• {f_count:,} Recetas de fusión sincronizadas en las 7 arenas\n"
-                        f"• {deck_count} Mazos de CPU y niveles de dificultad de IA\n"
                         f"• {drop_count} Tablas de recompensas (formato {drop_fmt})\n"
                         f"• {s_count} Probabilidades del Mazo Inicial y Baúl\n"
-                        f"• Gráficos auténticos de cartas extraídos directamente de la ROM"
+                        f"• Arte de cartas del mod: solo vista previa. NO se copia a la ISO (solo van las ilustraciones que asignes tú)."
                     )
 
                 self.after(0, on_done)
@@ -4653,6 +5772,10 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
     def _on_compile_rom(self):
         if not self.base_iso_path or not os.path.isfile(self.base_iso_path):
             messagebox.showwarning("Atención", "Por favor carga una imagen ROM / ISO base primero.")
+            return
+        self._export_check()
+        if self.export_errors:
+            self._show_export_errors()
             return
 
         default_out = os.path.join(
@@ -4673,12 +5796,51 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
         except ValueError:
             drop_mult = 100
 
+        if self.original_snapshot is None:
+            proceed = messagebox.askyesno(
+                "ISO original no cargada",
+                "No cargaste la ISO original (SLUS-01411).\n\n"
+                "El changelog solo mostrará tus ediciones respecto a la ISO/MOD cargada, "
+                "sin la comparación contra el juego original.\n\n"
+                "¿Compilar de todos modos? (Pulsa «No» para cancelar y usar «Cargar ISO Original».)"
+            )
+            if not proceed:
+                return
+
+        build_notes = simpledialog.askstring(
+            "Notas del changelog (opcional)",
+            "Texto libre que irá al inicio del changelog de esta ROM\n(déjalo vacío si no quieres notas):",
+            parent=self
+        ) or ""
+        if self.restore_events:
+            ev = "Restauraciones manuales a los valores de la ISO original:\n" + "\n".join(f"- {e}" for e in self.restore_events)
+            build_notes = (build_notes + "\n\n" + ev) if build_notes else ev
+
+        self._compiling = True
         self.compile_btn.configure(state=tk.DISABLED)
         self.progress_bar.configure(mode="determinate", value=0)
         self.status_var.set("Iniciando compilación de la nueva ROM...")
 
         def update_prog(pct: float, text: str):
             self.after(0, lambda: self._on_build_progress(pct, text))
+
+        def ask_warnings(warnings: list) -> bool:
+            """Se llama desde el hilo de compilación: pregunta en el hilo de la GUI y espera la respuesta."""
+            answer = {"ok": False}
+            done = threading.Event()
+
+            def show():
+                try:
+                    msg = ("La compilación detectó problemas ANTES de escribir la ISO:\n\n" +
+                           "\n".join(f"• {w}" for w in warnings[:12]) +
+                           (f"\n… y {len(warnings) - 12} más (ver Registro)." if len(warnings) > 12 else "") +
+                           "\n\n¿Compilar de todos modos?\n(Sí = grabar la ISO con estos problemas · No = cancelar y corregir)")
+                    answer["ok"] = bool(messagebox.askyesno("Advertencias de compilación", msg, icon="warning", default="no"))
+                finally:
+                    done.set()
+            self.after(0, show)
+            done.wait()
+            return answer["ok"]
 
         def task():
             try:
@@ -4692,22 +5854,49 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
                     starter_deck_db=self.starter_deck_db,
                     graphics_db=self.graphics_db,
                     field_spells_db=self.field_spells_db,
-                    express_ref_disc_path=self.ref_express_path if (self.ref_express_path and os.path.isfile(self.ref_express_path)) else None,
                     mod_disc_path=self.imported_mod_path if self.import_cpu_ai_var.get() else None,
                     drop_multiplier=drop_mult,
-                    enable_fast_exit=False,
-                    progress_cb=update_prog
+                    progress_cb=update_prog,
+                    warning_cb=ask_warnings,
+                    baseline_snapshot=self.baseline_snapshot,
+                    build_notes=build_notes,
+                    original_snapshot=self.original_snapshot,
+                    restore_atan_table=self.restore_atan_table,
+                    starchip_bonus=self._starchip_bonus_value() or 0,
+                    engine_mode=self.engine_mode_var.get(),
+                    remove_engine=bool(self.remove_engine_var.get()),
+                    allow_8bit_drops=bool(self.allow_8bit_var.get()),
+                    title_picture=self.title_picture,
+                    title_dither=bool(self.title_dither_var.get()),
+                    title_write_wa=bool(self.title_write_wa_var.get()),
+                    title_background=getattr(self, 'title_background_spec', None)
                 )
 
+                if res.blocked:
+                    def on_blocked():
+                        self._set_compile_idle()
+                        self.status_var.set("Exportación bloqueada: no se escribió nada.")
+                        messagebox.showerror("Exportación bloqueada", "\n".join(f"• {e}" for e in res.errors[:20]))
+                    self.after(0, on_blocked)
+                    return
+
+                if res.aborted:
+                    def on_abort():
+                        self._set_compile_idle()
+                        self.status_var.set("Compilación cancelada por advertencias: no se escribió nada.")
+                    self.after(0, on_abort)
+                    return
+
                 def on_success():
-                    self.compile_btn.configure(state=tk.NORMAL)
-                    self.status_var.set("¡Nueva ROM PS1 compilada y lista para jugar!")
+                    self._set_compile_idle()
+                    self.status_var.set("¡Nueva ROM PS1 compilada" + (" (con advertencias aceptadas)" if res.warnings else "") + "!")
                     self.log(f"Compilación finalizada: {res.output_iso} ({res.output_bin}, {res.output_cue})")
                     messagebox.showinfo(
                         "Compilación Exitosa",
                         f"¡Tu nueva ROM ha sido generada exitosamente!\n\n"
                         f"• ISO: {os.path.basename(res.output_iso)}\n"
                         f"• CUE: {os.path.basename(res.output_cue)}\n"
+                        f"• Changelog: {os.path.basename(res.output_changelog) if res.output_changelog else '(no generado)'}\n"
                         f"• Sectores recalculados con paridades EDC y Reed-Solomon L-EC.\n\n"
                         f"¡Ya puedes abrirla en DuckStation, ePSXe o RetroArch!"
                     )
@@ -4715,7 +5904,7 @@ El código de Forbidden Memories agrupa las calificaciones en 4 tablas por dueli
                 self.after(0, on_success)
             except Exception as e:
                 def on_error(err=e):
-                    self.compile_btn.configure(state=tk.NORMAL)
+                    self._set_compile_idle()
                     self.status_var.set("Error durante la compilación.")
                     self.log(f"ERROR: {str(err)}")
                     messagebox.showerror("Error al compilar", f"Fallo al compilar la imagen:\n{str(err)}")

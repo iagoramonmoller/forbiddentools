@@ -86,16 +86,17 @@ FRAME_COLOR_PRESETS = {
 
 DEFAULT_GUARDIAN_STAR_DATA = {
     0:  {"sym": "—",  "name": "Ninguna",  "color": "#888888"},
-    1:  {"sym": "☀️",  "name": "Sol",      "color": "#FFCC00"},
-    2:  {"sym": "☿",  "name": "Mercurio", "color": "#00DDFF"},
-    3:  {"sym": "♀",  "name": "Venus",    "color": "#FF77AA"},
-    4:  {"sym": "🌙", "name": "Luna",     "color": "#E0E0FF"},
-    5:  {"sym": "♂",  "name": "Marte",    "color": "#FF4422"},
-    6:  {"sym": "♃",  "name": "Júpiter",  "color": "#FFAA33"},
-    7:  {"sym": "♄",  "name": "Saturno",  "color": "#DDAA55"},
-    8:  {"sym": "♅",  "name": "Urano",    "color": "#33FFAA"},
-    9:  {"sym": "♇",  "name": "Plutón",   "color": "#AA55FF"},
-    10: {"sym": "♆",  "name": "Neptuno",  "color": "#3388FF"},
+    # Index = raw Guardian Star id in the card data (1 Mars ... 10 Venus)
+    1:  {"sym": "♂",  "name": "Marte",    "color": "#FF4422"},
+    2:  {"sym": "♃",  "name": "Júpiter",  "color": "#FFAA33"},
+    3:  {"sym": "♄",  "name": "Saturno",  "color": "#DDAA55"},
+    4:  {"sym": "♅",  "name": "Urano",    "color": "#33FFAA"},
+    5:  {"sym": "♇",  "name": "Plutón",   "color": "#AA55FF"},
+    6:  {"sym": "♆",  "name": "Neptuno",  "color": "#3388FF"},
+    7:  {"sym": "☿",  "name": "Mercurio", "color": "#00DDFF"},
+    8:  {"sym": "☀️",  "name": "Sol",      "color": "#FFCC00"},
+    9:  {"sym": "🌙", "name": "Luna",     "color": "#E0E0FF"},
+    10: {"sym": "♀",  "name": "Venus",    "color": "#FF77AA"},
 }
 
 GUARDIAN_STAR_DATA = {k: dict(v) for k, v in DEFAULT_GUARDIAN_STAR_DATA.items()}

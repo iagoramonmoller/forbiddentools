@@ -48,12 +48,12 @@ A professional, standalone reverse-engineering toolkit and disc recompiler for *
 - **Interactive 3D Board Visualizer:** Real-time visual representation of the dueling grid with monster placements, field backgrounds, and atmospheric effects.
 - **Preset Management:** Export and import custom field configurations via JSON.
 
-### 6. ⚔️ Duelist Decks & AI Difficulty (39 Opponents)
+### 6. ⚔️ Duelist Decks (39 Opponents)
 - **Deck Customization:** Edit the complete 40-card decks for all 39 campaign and free duel opponents (from Simon Muran and Jono to Heishin, Seto 3rd, and Nitemare).
-- **AI Aggression Slider:** Configure the AI's fusion probability and tactical aggression from 0% to 100%.
+- **No "difficulty" field:** the old byte at SLUS `0x082090` was removed. It is not a per-duelist table (it falls inside the 9-byte AI parameter records at `0x081FF0`), so the build never touches it and always keeps the base's bytes.
 
 ### 7. 🏆 Drop Tables & Reverse Search Engine
-- **Rank Inspection:** View and modify drop pools across all 4 official rank brackets: **SA-POW**, **BCD-POW**, **SA-TEC**, and **BCD-TEC**.
+- **Rank Inspection:** View and modify the 3 drop pools: **SA-POW**, **BCD** and **SA-TEC**. The duelist's own deck is a separate pool (**Deck**) edited from the opponents tab; drop edits never change it.
 - **Konami PRNG Auto-Normalization:** Maintains strict 2,048 weight sums required by the game's internal RNG table.
 - **Reverse Drop Search ("Who Drops This Card?"):** Search any card in the database to instantly identify which duelists drop it, in what rank bracket, and with what exact probability.
 - **Rank Calculation Guide:** Detailed in-app guide detailing how the game scores turns, fusions, card consumption, and trap activations to award letter ranks.
@@ -66,7 +66,6 @@ A professional, standalone reverse-engineering toolkit and disc recompiler for *
 ### 9. 💿 Standalone & Surgical Disc Recompiler
 - **Mode 2 Form 1 CD-ROM Rebuilding:** Full low-level sector reconstruction with hardware-accurate **EDC (CRC32)** and **Reed-Solomon L-EC (P/Q parity)** generation.
 - **Standalone Disc Compilation:** Built-in vanilla database fallback allows generating playable discs without needing an original ISO file.
-- **Surgical Mod Merger:** Selectively extract and merge specific subsystems (e.g. only fusions, only drops, or only graphics) from modded discs into clean targets.
 - **Emulator & Hardware Ready:** Outputs matching `.iso`, `.bin`, and `.cue` files tested and compatible with DuckStation, ePSXe, RetroArch (Beetle PSX / SwanStation), and real PS1 consoles with optical drive emulators (xStation, PSIO).
 
 ---
@@ -95,7 +94,7 @@ ygo_fm_rom_suite/
 │   ├── cdrom.py               # ISO-9660 Mode 2 Form 1 CD-ROM sector engine
 │   ├── builder.py             # Disc recompiler & EDC/ECC parity generator
 │   ├── fusions.py             # Fusion database & 7-arena synchronized writer
-│   ├── decks.py               # Duelist decks & AI difficulty engine
+│   ├── decks.py               # Duelist list (names only; decks live in the Deck pool)
 │   ├── drops.py               # Drop tables, reverse search & auto-normalizer
 │   ├── starter_deck.py        # 7-Pool starter deck probability engine
 │   ├── starter_deck_data.py   # Base64 vanilla pool assets & fallback ROM data
@@ -103,10 +102,8 @@ ygo_fm_rom_suite/
 │   ├── duel_board_renderer.py # 3D duel arena visualizer
 │   ├── engine_patches.py      # Drop x100, trunk hooks & audio fix patches
 │   ├── mips_engine.py         # MIPS R3000A disassembler & AOB pattern scanner
-│   └── merger.py              # Surgical 2-ISO feature merger
 ├── ui/                        # User interface modules
 │   ├── gui.py                 # Modern Tkinter dark-theme GUI (full suite)
-│   └── cli.py                 # Command-line interface for automation
 └── tests/                     # Automated test suite (53 tests)
     ├── test_cards.py          # Card serialization & glyph decoding tests
     ├── test_card_graphics.py  # BGR555 conversion & art ingestion tests

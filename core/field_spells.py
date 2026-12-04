@@ -1,8 +1,8 @@
 """
 Field Spells & Duel Arenas Database and Customizer for Yu-Gi-Oh! Forbidden Memories.
 Manages the 7 duel battlefields (Normal Stone Coliseum and the 6 Field Magic cards #301-#306),
-including arena colors, custom background textures/images, boosted/weakened monster types,
-and PS1 WA_MRG.MRG arena offsets.
+including arena colors, custom background textures/images and boosted/weakened monster types
+(suite-side configuration only; nothing is written to WA_MRG.MRG).
 """
 
 import base64
@@ -11,18 +11,9 @@ import os
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple, Any
 
-# Offsets for the 7 duel arenas in DATA/WA_MRG.MRG
-# Each arena block has a stride of 0x75800 (481,280 bytes)
-ARENA_STRIDE = 0x75800
-ARENA_WA_OFFSETS = {
-    0: 0x00B85000,  # Arena 0: Normal (Coliseo de Piedra / Neutral)
-    1: 0x00BFA800,  # Arena 1: Bosque (Forest - Card #301)
-    2: 0x00C70000,  # Arena 2: Páramo / Desierto (Wasteland - Card #302)
-    3: 0x00CE5800,  # Arena 3: Montaña (Mountain - Card #303)
-    4: 0x00D5B000,  # Arena 4: Pradera (Sogen - Card #304)
-    5: 0x00DD0800,  # Arena 5: Mar / Océano (Umi - Card #305)
-    6: 0x00E46000,  # Arena 6: Oscuridad (Yami - Card #306)
-}
+# NOTA: las "direcciones de arena" que usaba la suite (0x00B85000 + n*0x75800) eran
+# incorrectas: 0x00B85000 es la tabla de compatibilidad de Equips. Los campos de duelo de
+# la suite son solo configuración visual propia; no se leen ni se escriben en WA_MRG.
 
 # Authentic PS1 default colors for each arena
 DEFAULT_FIELD_COLORS: Dict[int, Dict[str, str]] = {
@@ -283,7 +274,7 @@ class FieldSpellDatabase:
                 description=meta["description"],
                 boosted_types=list(meta["boosted_types"]),
                 weakened_types=list(meta["weakened_types"]),
-                wa_offset=ARENA_WA_OFFSETS[fid],
+                wa_offset=0,
                 colors=def_colors,
                 custom_image_path=None,
                 custom_image_b64=None,

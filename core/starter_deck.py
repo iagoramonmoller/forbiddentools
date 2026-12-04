@@ -1,9 +1,12 @@
 """
 Starter Deck Database and Authentic PS1 Probability Engine for Yu-Gi-Oh! Forbidden Memories.
 
-The authentic PS1 starter deck generation engine (located in the Name Entry scene
-overlay at DATA/WA_MRG.MRG sector 7983, base offset 0x00F97800, RAM 0x8016a930)
-generates the player's 40-card initial deck by rolling across 7 distinct probability pools:
+The authentic PS1 starter deck generation engine (NameEntry_BuildStarterDeck) lives in
+the Name Entry package (WA_MRG sectors 7903-7982, executable phase at 0x00F90000, loaded at
+RAM 0x80168000) and reads its pools at 0x00F92BD4. A byte-identical copy of that phase also sits
+in the password package (sector 7983 onward, base 0x00F97800); that second copy is NOT what New
+Game reads, but it is kept in sync. Both copies are written (see NAME_ENTRY_COPY_DELTA).
+The engine generates the player's 40-card initial deck by rolling across 7 distinct probability pools:
 
 - Pool 0 (Monstruos Menores): 16 draws (sum weights = 2,048)
 - Pool 1 (Monstruos Medios): 16 draws (sum weights = 2,048)
@@ -30,7 +33,6 @@ from core.starter_deck_data import DEFAULT_VANILLA_POOLS_B64, DEFAULT_VANILLA_ST
 
 # Backward-compatible exports
 __all__ = [
-    "STARTER_DECK_OFFSET",
     "STARTER_DECK_SLOTS",
     "STARTER_DECK_BYTES",
     "WA_SECTOR_START",
@@ -44,8 +46,8 @@ __all__ = [
     "DEFAULT_VANILLA_POOLS_B64",
 ]
 
-# Legacy SLUS offset & slot constants
-STARTER_DECK_OFFSET = 0x089E3A
+# In-memory legacy 1,024-slot view (derived from the pools; NEVER written to the SLUS:
+# SLUS 0x089E38.. is the libgte atan table, see core.gte_tables).
 STARTER_DECK_SLOTS  = 1024
 STARTER_DECK_BYTES  = STARTER_DECK_SLOTS * 2  # 2,048 bytes
 
@@ -56,6 +58,13 @@ NUM_CARDS         = 722
 POOL_TARGET_SUM   = 2048
 POOL_DATA_BYTES   = 2 + NUM_CARDS * 2  # 1,446 bytes per pool
 POOL_STRIDE_BYTES = 1464
+# The pools exist twice in WA_MRG: 0xFBDBD4.. (password package, wa_offset) and 0xF92BD4.. (Name Entry
+# package, the copy New Game really reads). Distance between them. Identical in vanilla.
+NAME_ENTRY_COPY_DELTA = 0x2B000
+# NameEntry_BuildStarterDeck and Duel_ShuffleDeck only scan the first 720 weights.
+STARTER_SCAN_COUNT = 720
+STARTER_DECK_SIZE = 40
+STARTER_COPY_LIMIT = 3
 
 # Pool definitions in the Name Entry overlay (relative to overlay start / RAM 0x80144800)
 POOL_METADATA = [
@@ -86,9 +95,18 @@ class StarterDeckPool:
         self.index = index
         self.name = name
         self.overlay_offset = overlay_offset
-        self.wa_offset = WA_BASE_OFFSET + overlay_offset
+        self.wa_offset = WA_BASE_OFFSET + overlay_offset            # password-package copy
+        self.wa_offset_ne = self.wa_offset - NAME_ENTRY_COPY_DELTA  # Name Entry copy (read by New Game)
         self.draws = draws
         self.weights: List[int] = list(weights) if weights is not None else [0] * NUM_CARDS
+        self.mark_clean()
+
+    def mark_clean(self) -> None:
+        """Toma la foto del estado cargado: solo un pool que difiere de ella se normaliza al compilar."""
+        self._clean_state = (self.draws, tuple(self.weights))
+
+    def is_modified(self) -> bool:
+        return self._clean_state != (self.draws, tuple(self.weights))
 
     @property
     def total_weight(self) -> int:
@@ -211,6 +229,9 @@ class StarterDeckDatabase:
     def __init__(self):
         self.pools: List[StarterDeckPool] = []
         self.slots: List[int] = [0] * STARTER_DECK_SLOTS
+        # True cuando los pools vienen de un WA_MRG real; si no (carga fallida), save_to_wa no pisa el disco
+        # con los valores vanilla por defecto salvo que el usuario haya editado algo.
+        self.source_loaded: bool = False
         self.reset_to_vanilla()
 
     # ------------------------------------------------------------------
@@ -246,96 +267,71 @@ class StarterDeckDatabase:
         if len(wa_bytes) < WA_BASE_OFFSET + POOL_METADATA[-1]["overlay_offset"] + POOL_DATA_BYTES:
             return 0
 
-        new_pools = []
-        for meta in POOL_METADATA:
-            off = WA_BASE_OFFSET + meta["overlay_offset"]
-            draws = struct.unpack_from("<H", wa_bytes, off)[0]
-            weights = list(struct.unpack_from(f"<{NUM_CARDS}H", wa_bytes, off + 2))
-
-            sum_w = sum(weights)
-            if sum_w < 100 or sum_w > 4096:
-                return 0
-
-            pool = StarterDeckPool(
-                index=meta["index"],
-                name=meta["name"],
-                overlay_offset=meta["overlay_offset"],
-                draws=draws,
-                weights=weights
-            )
-            new_pools.append(pool)
+        new_pools = None
+        # Prefer the copy New Game really reads (Name Entry package); fall back to the other one.
+        for delta in (NAME_ENTRY_COPY_DELTA, 0):
+            new_pools = self._read_pools(wa_bytes, delta)
+            if new_pools is not None:
+                break
+        if new_pools is None:
+            return 0
 
         self.pools = new_pools
+        self.source_loaded = True
         self._sync_slots_from_pools()
         return len(self.pools)
+
+    @staticmethod
+    def _read_pools(wa_bytes: bytes, delta: int):
+        """Reads the 7 pools at (password-copy offset - delta); None when the data is not plausible."""
+        pools = []
+        for meta in POOL_METADATA:
+            off = WA_BASE_OFFSET + meta["overlay_offset"] - delta
+            draws = struct.unpack_from("<H", wa_bytes, off)[0]
+            weights = list(struct.unpack_from(f"<{NUM_CARDS}H", wa_bytes, off + 2))
+            sum_w = sum(weights)
+            if sum_w < 100 or sum_w > 4096:
+                return None
+            pools.append(StarterDeckPool(
+                index=meta["index"], name=meta["name"], overlay_offset=meta["overlay_offset"],
+                draws=draws, weights=weights))
+        return pools
 
     def save_to_wa(self, wa_bytes: bytearray) -> int:
         """
         Writes all 7 authentic starter deck pools into DATA/WA_MRG.MRG at sector 7983.
-        Returns total bytes written across all 7 pools (10,122 bytes).
+        Returns bytes written per copy across all 7 pools (10,122 bytes); each pool goes to both copies.
         """
         if len(wa_bytes) < WA_BASE_OFFSET + POOL_METADATA[-1]["overlay_offset"] + POOL_DATA_BYTES:
             return 0
 
+        # Sin ediciones y con datos leidos de la ISO: no se toca nada (la regrabacion seria identica).
+        if not self.source_loaded and not any(p.is_modified() for p in self.pools):
+            return 0
+
         total_written = 0
         for pool in self.pools:
-            pool.normalize()
+            if pool.is_modified():
+                pool.normalize()   # solo los pools editados se renormalizan a 2048
             off = pool.wa_offset
             chunk = struct.pack("<H", pool.draws) + struct.pack(f"<{NUM_CARDS}H", *pool.weights)
+            # Both copies: New Game reads the Name Entry one, the password package keeps its twin in sync.
             wa_bytes[off : off + len(chunk)] = chunk
+            off2 = pool.wa_offset_ne
+            wa_bytes[off2 : off2 + len(chunk)] = chunk
             total_written += len(chunk)
 
         return total_written
 
-    def load_from_exe(self, exe_bytes: bytes) -> int:
-        """
-        Loads the 1,024 starter deck table from SLUS_014.11 (backward compatibility).
-        Returns the number of valid card slots loaded.
-        """
-        if len(exe_bytes) < STARTER_DECK_OFFSET + STARTER_DECK_BYTES:
-            return 0
-
-        chunk = exe_bytes[STARTER_DECK_OFFSET : STARTER_DECK_OFFSET + STARTER_DECK_BYTES]
-        raw_slots = list(struct.unpack(f"<{STARTER_DECK_SLOTS}H", chunk))
-
-        valid_count = sum(1 for cid in raw_slots if 1 <= cid <= NUM_CARDS)
-        if valid_count < STARTER_DECK_SLOTS * 0.8:
-            return 0
-
-        self.slots = raw_slots
-        self._sync_pools_from_slots()
-        return valid_count
-
-    def save_to_exe(self, exe_bytes: bytearray) -> int:
-        """
-        Writes the 1,024 starter deck slots back to SLUS_014.11.
-        Returns the number of bytes written (2,048).
-        """
-        if len(exe_bytes) < STARTER_DECK_OFFSET + STARTER_DECK_BYTES:
-            return 0
-
-        if len(self.slots) != STARTER_DECK_SLOTS:
-            self.normalize()
-
-        packed = struct.pack(f"<{STARTER_DECK_SLOTS}H", *self.slots)
-        exe_bytes[STARTER_DECK_OFFSET : STARTER_DECK_OFFSET + STARTER_DECK_BYTES] = packed
-        return len(packed)
-
     def import_from_mod(self, mod_data: bytes, mod_exe: Optional[bytes] = None) -> int:
         """
-        Imports starter deck from mod data (either WA_MRG.MRG or SLUS_014.11).
-        Prioritizes authentic WA_MRG pools, falling back to SLUS table.
+        Imports the starter deck pools from a mod's WA_MRG.MRG (sector 7983).
+        `mod_exe` is ignored: the SLUS range 0x089E38-0x08A637 is the libgte atan table,
+        not a starter deck. Returns the number of slots on success, 0 otherwise.
         """
-        loaded_wa = self.load_from_wa(mod_data)
-        if loaded_wa > 0:
+        if self.load_from_wa(mod_data) > 0:
             return STARTER_DECK_SLOTS
-
-        if mod_exe is not None:
-            loaded_exe = self.load_from_exe(mod_exe)
-            if loaded_exe > 0:
-                return loaded_exe
-
-        return self.load_from_exe(mod_data)
+        return 0
 
     # ------------------------------------------------------------------
     # Synchronization between Pools and Slots
