@@ -16,6 +16,7 @@ def main(debug: bool = False) -> None:
         "Forbidden Tools", INDEX, js_api=api,
         width=1440, height=820, min_size=(1200, 720), background_color="#1c1714")
     api.attach_window(window)
+    window.events.closing += api.request_close   # False = la página pregunta si guardar los cambios
     webview.start(debug=debug)
 
 

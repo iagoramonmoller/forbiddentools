@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from core import project as P
 from services import vanilla
+from services.i18n import t
 from services.session import SuiteSession
 
 Progress = Optional[Callable[[str, int, int], None]]   # (etapa, n, total)
@@ -226,7 +227,8 @@ class ProjectFlow:
             return {"ok": False, "motivo": "read_error", "error": str(exc), "quien": "mod"}
         return {"ok": True, "path": out, "summary": proj.summary(), "complete": rep.complete,
                 "warnings": list(rep.warnings), "unmapped": len(rep.unmapped),
-                "unmapped_bytes": sum(r["size"] for r in rep.unmapped), "engine_state": rep.engine_state}
+                "unmapped_bytes": sum(r["size"] for r in rep.unmapped), "engine_state": rep.engine_state,
+                "mult": proj.engine["drop_multiplier"]}
 
     # ------------------------------------------------------------------ generar la ROM (diálogo simple, etapa 7 lo amplía)
     def generate_rom(self, out_path: str, progress_cb=None) -> Dict[str, Any]:
@@ -256,3 +258,12 @@ class ProjectFlow:
 def _clean_warnings(items: List[str]) -> List[str]:
     """Sin el aviso de los campos de duelo: el diálogo de proyecto antiguo ya lo explica."""
     return [w for w in items if "duelo" not in w.lower()]
+
+
+def file_types(kind: str):
+    """Etiquetas traducidas de los filtros de los selectores nativos: ``iso`` | ``project`` | ``any``."""
+    if kind == "iso":
+        return (t("ui.files.disc_images"), t("ui.files.all"))
+    if kind == "project":
+        return (t("ui.files.project"), t("ui.files.all"))
+    return (t("ui.files.all"),)

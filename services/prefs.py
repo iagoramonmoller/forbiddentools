@@ -14,7 +14,8 @@ APP_DIR_NAME = "ForbiddenTools"
 FILE_NAME = "config.json"
 LANGUAGES = ("pt", "en", "es")
 THEMES = ("light", "dark")
-DEFAULTS: Dict[str, Any] = {"language": "pt", "theme": "light"}
+DEFAULTS: Dict[str, Any] = {"language": "pt", "theme": "light", "remember_session": True, "last_iso": ""}
+_ALWAYS_SAVED = ("language", "theme")   # las demás claves solo se escriben cuando se cambian
 ENV_DIR = "FM_SUITE_CONFIG_DIR"
 
 
@@ -47,11 +48,23 @@ def load_prefs() -> Dict[str, Any]:
             prefs["language"] = data["language"]
         if data.get("theme") in THEMES:
             prefs["theme"] = data["theme"]
+        if isinstance(data.get("remember_session"), bool):
+            prefs["remember_session"] = data["remember_session"]
+        if isinstance(data.get("last_iso"), str):
+            prefs["last_iso"] = data["last_iso"]
     return prefs
 
 
+def _stored() -> Dict[str, Any]:
+    try:
+        data = json.loads(config_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def save_prefs(**changes: Any) -> Dict[str, Any]:
-    """Actualiza (y valida) idioma/tema y escribe el archivo. Devuelve las preferencias resultantes."""
+    """Actualiza (y valida) idioma, tema, «recordar sesión» y última ISO, y escribe el archivo. Devuelve las preferencias resultantes."""
     prefs = load_prefs()
     if "language" in changes:
         if changes["language"] not in LANGUAGES:
@@ -61,9 +74,22 @@ def save_prefs(**changes: Any) -> Dict[str, Any]:
         if changes["theme"] not in THEMES:
             raise ValueError(f"tema no soportado: {changes['theme']!r}")
         prefs["theme"] = changes["theme"]
+    if "remember_session" in changes:
+        if not isinstance(changes["remember_session"], bool):
+            raise ValueError(f"remember_session={changes['remember_session']!r}")
+        prefs["remember_session"] = changes["remember_session"]
+    if "last_iso" in changes:
+        if not isinstance(changes["last_iso"], str):
+            raise ValueError(f"last_iso={changes['last_iso']!r}")
+        prefs["last_iso"] = changes["last_iso"]
+    stored = _stored()
+    to_write = {k: prefs[k] for k in _ALWAYS_SAVED}
+    for k in ("remember_session", "last_iso"):
+        if k in stored or k in changes:
+            to_write[k] = prefs[k]
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(prefs, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.write_text(json.dumps(to_write, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
     return prefs
