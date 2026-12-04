@@ -32,6 +32,7 @@ from services.session import SuiteSession
 from services import cards as cards_svc
 from services import fusions as fusions_svc
 from services import opponents as opp_svc
+from services import drops as drops_svc
 from ui.title_tab import TitleScreenTab
 from ui.project_actions import ProjectActions
 from core.changelog import take_snapshot, snapshot_from_iso, render_pre_changelog
@@ -1545,13 +1546,7 @@ class ROMSuiteGUI(tk.Tk):
 
     def _missing_buy_status(self, card):
         """('Sí'|'No'|'—', texto). Comprable = tiene password tecleable y su costo no es el tope 999.999."""
-        if card is None or self.card_db.get(card.card_id) is None:
-            return "—"
-        if str(card.password).lower() == self.NO_PASSWORD:
-            return "No (sin password)"
-        if card.star_cost >= 999999:
-            return "No (999.999)"
-        return "Sí"
+        return drops_svc.buy_status(self.card_db, card)
 
     def _refresh_missing_drops(self):
         if not hasattr(self, "missing_tree"):
@@ -1559,35 +1554,14 @@ class ROMSuiteGUI(tk.Tk):
         keep = set(self.missing_tree.selection())
         for item in self.missing_tree.get_children():
             self.missing_tree.delete(item)
-        missing = self.drop_db.cards_without_drop()
-        query = self.missing_search_var.get().strip().lower()
-        tfilter = self.missing_type_var.get()
-        bfilter = self.missing_buy_var.get()
-        fusion_results = set(self.fusion_db.fusions.values()) if self.fusion_db.fusions else set()
-        shown = 0
-        for cid in missing:
-            card = self.card_db.get(cid)
-            name = card.name if card else CARD_NAMES.get(cid, f"Carta #{cid:03d}")
-            if query and query not in name.lower() and query not in str(cid):
-                continue
-            c_type = card.type_name if card else "—"
-            if tfilter != "Todos los tipos" and c_type != tfilter:
-                continue
-            buy = self._missing_buy_status(card)
-            if bfilter == "Compráveis" and buy != "Sí":
-                continue
-            if bfilter == "No compráveis" and not buy.startswith("No"):
-                continue
-            stats = f"{card.atk}/{card.def_}" if card else "—"
-            cost = f"{card.star_cost:,}".replace(",", ".") if card else "—"
-            fus = ("Sí" if cid in fusion_results else "No") if fusion_results else "—"
-            self.missing_tree.insert("", tk.END, iid=str(cid),
-                                     values=(f"#{cid:03d}", name, c_type, stats, cost, buy, fus))
-            shown += 1
+        table = drops_svc.missing_table(self.drop_db, self.card_db, self.fusion_db, self.missing_search_var.get(),
+                                        self.missing_type_var.get(), self.missing_buy_var.get())
+        for row in table.rows:
+            self.missing_tree.insert("", tk.END, iid=str(row.card_id), values=row.values)
         for iid in keep:
             if self.missing_tree.exists(iid):
                 self.missing_tree.selection_add(iid)
-        self.missing_count_var.set(f"Cartas sin drop: {len(missing)} (mostradas: {shown})")
+        self.missing_count_var.set(table.count_text)
         self._update_missing_preview()
 
     def _on_missing_selected(self, _event=None):
@@ -1612,72 +1586,27 @@ class ROMSuiteGUI(tk.Tk):
         duelists = [self.drop_db.get_duelist(i + 1) for i in self.missing_duelist_lb.curselection()]
         duelists = [d for d in duelists if d]
         pools = [p for p in POOL_NAMES if self.missing_pool_vars[p].get()]
-        try:
-            w = int(self.missing_weight_var.get().strip())
-            if not (1 <= w <= POOL_TARGET_SUM):
-                w = None
-        except ValueError:
-            w = None
+        w = drops_svc.parse_missing_weight(self.missing_weight_var.get())
         return cards, duelists, pools, w
 
     def _update_missing_preview(self):
         if not hasattr(self, "missing_tree"):
             return
         cards, duelists, pools, w = self._missing_targets()
-        if w is None:
-            self.missing_preview_var.set(f"Peso inválido: usa un entero entre 1 y {POOL_TARGET_SUM}.")
-            return
-        if not cards or not duelists or not pools:
-            self.missing_preview_var.set("Elige cartas (tabla), duelistas y al menos un pool.")
-            return
-        k = len(cards)
-        add_total = k * w
-        min_factor, n_pools, not_2048, overflow = 1.0, 0, 0, 0
-        for d in duelists:
-            for p in pools:
-                n_pools += 1
-                cur = d.get_pool_sum(p)
-                if cur != POOL_TARGET_SUM:
-                    not_2048 += 1
-                n_old = sum(1 for x in d.pools[p] if x > 0)
-                if add_total > POOL_TARGET_SUM - n_old:
-                    overflow += 1
-                if cur > 0:
-                    min_factor = min(min_factor, max(0.0, (POOL_TARGET_SUM - add_total) / float(cur)))
-        txt = (f"{k} carta(s) × {w} = +{add_total} en {n_pools} pool(s). "
-               f"Cada pool queda en {POOL_TARGET_SUM} / {POOL_TARGET_SUM}; "
-               f"el resto de sus cartas se reduce hasta ×{min_factor:.2f} (proporcional).")
-        if not_2048:
-            txt += f"\n{not_2048} pool(s) hoy no suman 2048: se ajustarán igual."
-        if overflow:
-            txt += f"\n⚠ En {overflow} pool(s) el peso pedido no cabe y se recortará."
-        self.missing_preview_var.set(txt)
+        self.missing_preview_var.set(drops_svc.missing_preview(cards, duelists, pools, w))
 
     def _on_missing_add(self):
         cards, duelists, pools, w = self._missing_targets()
-        if w is None:
-            messagebox.showerror("Error", f"El peso debe ser un entero entre 1 y {POOL_TARGET_SUM}.")
-            return
-        if not cards:
-            messagebox.showinfo("Atención", "Selecciona al menos una carta en la tabla.")
-            return
-        if not duelists:
-            messagebox.showinfo("Atención", "Selecciona al menos un duelista.")
-            return
-        if not pools:
-            messagebox.showinfo("Atención", "Marca al menos un pool (SA-POW, BCD, SA-TEC).")
+        problem = drops_svc.missing_add_problem(cards, duelists, pools, w)
+        if problem:
+            kind, issue = problem
+            (messagebox.showerror("Error", issue.text) if kind == "error"
+             else messagebox.showinfo("Atención", issue.text))
             return
         # copia para deshacer (solo de los duelistas afectados)
-        self._drop_undo = {d.duelist_id: {p: list(ws) for p, ws in d.pools.items()} for d in duelists}
-        added = 0
-        for d in duelists:
-            for p in pools:
-                added += d.add_cards_scaled(p, {c: w for c in cards})
+        self._drop_undo, added, msg = drops_svc.missing_add(cards, duelists, pools, w)
         self.drop_undo_btn.configure(state=tk.NORMAL)
         self.missing_undo_btn.configure(state=tk.NORMAL)
-        names = ", ".join(f"#{c:03d} {get_card_name(c)}" for c in cards[:4]) + ("…" if len(cards) > 4 else "")
-        msg = (f"Cartas ausentes: {len(cards)} carta(s) [{names}] añadidas a {len(duelists)} duelista(s) × "
-               f"{len(pools)} pool(s) con peso {w} ({added} entradas). Pools renormalizados a 2048.")
         self.status_var.set(msg)
         self.log(msg)
         self._refresh_drops_table()
@@ -1737,68 +1666,24 @@ class ROMSuiteGUI(tk.Tk):
         self._refresh_drops_table()
 
     def _refresh_drops_table(self):
-        duelist = self.drop_db.get_duelist(self.selected_drop_duelist_id)
-        if not duelist:
+        pool_name = self.selected_drop_pool
+        table = drops_svc.drops_table(self.drop_db, self.card_db, self.selected_drop_duelist_id, pool_name,
+                                      self.drop_search_var.get(), self.drop_only_active_var.get())
+        if table is None:
             return
 
-        pool_name = self.selected_drop_pool
-        pool_sum = duelist.get_pool_sum(pool_name)
-        pct_sum = (pool_sum / float(POOL_TARGET_SUM)) * 100.0
-
         # Update sum badge
-        self.drop_pool_sum_var.set(f"Suma: {pool_sum} / {POOL_TARGET_SUM} ({pct_sum:.1f}%)")
-        if pool_sum == POOL_TARGET_SUM:
-            self.drop_pool_sum_lbl.configure(fg="#00FF66")
-        else:
-            self.drop_pool_sum_lbl.configure(fg="#FF5555")
-            self.drop_pool_sum_var.set(f"Suma: {pool_sum} / {POOL_TARGET_SUM} ({pct_sum:.1f}%)  ⛔ BLOQUEA LA EXPORTACIÓN")
+        self.drop_pool_sum_lbl.configure(fg="#00FF66" if table.sum_ok else "#FF5555")
+        self.drop_pool_sum_var.set(table.sum_text)
 
         # Clear tree
         for item in self.duelist_drops_tree.get_children():
             self.duelist_drops_tree.delete(item)
 
-        query = self.drop_search_var.get().strip().lower()
-        only_active = self.drop_only_active_var.get()
+        for row in table.rows:
+            self.duelist_drops_tree.insert("", tk.END, iid=str(row.card_id), values=row.values)
 
-        active_count = 0
-        items_to_insert = []
-        for cid in range(1, 723):
-            w = duelist.get_card_weight(pool_name, cid)
-            if w > 0:
-                active_count += 1
-            if only_active and w == 0:
-                continue
-
-            card_obj = self.card_db.get(cid)
-            name = card_obj.name if card_obj else CARD_NAMES.get(cid, f"Card #{cid}")
-            if query and (query not in name.lower() and query not in str(cid)):
-                continue
-
-            c_type = card_obj.type_name if card_obj else "—"
-            c_stats = f"{card_obj.atk}/{card_obj.def_}" if card_obj else "—"
-            pct = (w / float(POOL_TARGET_SUM)) * 100.0
-
-            items_to_insert.append((
-                cid,
-                (
-                    f"#{cid:03d}",
-                    name,
-                    c_type,
-                    c_stats,
-                    f"{w} / {POOL_TARGET_SUM}",
-                    f"{pct:.2f} %",
-                    RANK_INFO[pool_name]["badge"]
-                ),
-                w
-            ))
-
-        # Sort: non-zero weights first (descending), then by ID
-        items_to_insert.sort(key=lambda x: (x[2], -x[0]), reverse=True)
-
-        for cid, vals, _w in items_to_insert:
-            self.duelist_drops_tree.insert("", tk.END, iid=str(cid), values=vals)
-
-        self.drop_count_var.set(f"Cartas en Pool: {active_count} / 722")
+        self.drop_count_var.set(table.count_text)
 
         first_items = self.duelist_drops_tree.get_children()
         if first_items:
@@ -1812,102 +1697,56 @@ class ROMSuiteGUI(tk.Tk):
         cid = int(sel[0])
         self.selected_drop_card_id = cid
         card_obj = self.get_card_object(cid)
-        cname = card_obj.name
-        self.edit_drop_card_name_var.set(f"Carta: #{cid:03d} {cname}")
-
-        duelist = self.drop_db.get_duelist(self.selected_drop_duelist_id)
-        if duelist:
-            w = duelist.get_card_weight(self.selected_drop_pool, cid)
-            self.edit_drop_weight_var.set(str(w))
-            pct = (w / float(POOL_TARGET_SUM)) * 100.0
-            self.edit_drop_pct_var.set(f"{pct:.2f} %")
+        info = drops_svc.card_weight_info(self.drop_db, card_obj, self.selected_drop_duelist_id, self.selected_drop_pool, cid)
+        self.edit_drop_card_name_var.set(info.name_text)
+        if info.weight is not None:
+            self.edit_drop_weight_var.set(str(info.weight))
+            self.edit_drop_pct_var.set(info.pct_text)
 
         if hasattr(self, 'drop_card_renderer'):
             self.drop_card_renderer.render(card_obj, width=185, height=270)
 
     def _on_drop_weight_typing(self, _event=None):
-        try:
-            w = int(self.edit_drop_weight_var.get().strip())
-            pct = (w / float(POOL_TARGET_SUM)) * 100.0
-            self.edit_drop_pct_var.set(f"{pct:.2f} %")
-        except ValueError:
-            self.edit_drop_pct_var.set("— %")
+        self.edit_drop_pct_var.set(drops_svc.weight_typing_pct(self.edit_drop_weight_var.get()))
 
     def _on_save_drop_weight(self):
         if not self.selected_drop_card_id:
             messagebox.showinfo("Atención", "Por favor selecciona una carta en la tabla primero.")
             return
-        try:
-            new_w = max(0, min(POOL_TARGET_SUM, int(self.edit_drop_weight_var.get().strip())))
-        except ValueError:
-            messagebox.showerror("Error", f"El peso debe ser un número entero entre 0 y {POOL_TARGET_SUM}.")
+        res = drops_svc.save_weight(self.drop_db, self.selected_drop_duelist_id, self.selected_drop_pool,
+                                    self.selected_drop_card_id, self.edit_drop_weight_var.get())
+        if res.error:
+            messagebox.showerror("Error", res.error.text)
+            return
+        if not res.ok:
             return
 
-        duelist = self.drop_db.get_duelist(self.selected_drop_duelist_id)
-        if not duelist:
-            return
-
-        duelist.set_card_weight(self.selected_drop_pool, self.selected_drop_card_id, new_w)
         self._refresh_drops_table()
         # Reselect card
         if self.duelist_drops_tree.exists(str(self.selected_drop_card_id)):
             self.duelist_drops_tree.selection_set(str(self.selected_drop_card_id))
             self.duelist_drops_tree.see(str(self.selected_drop_card_id))
 
-        cname = get_card_name(self.selected_drop_card_id)
-        pct = (new_w / float(POOL_TARGET_SUM)) * 100.0
-        msg = f"Drop actualizado: {duelist.name} [{self.selected_drop_pool}] -> #{self.selected_drop_card_id:03d} {cname} = {new_w}/2048 ({pct:.2f}%)"
+        # (comportamiento heredado: el texto usa la carta seleccionada DESPUÉS de refrescar la tabla)
+        msg = drops_svc.drop_update_message(res.duelist_name, self.selected_drop_pool, self.selected_drop_card_id, res.weight)
         self.status_var.set(msg)
         self.log(msg)
 
     def _on_equalize_drops(self, op: str):
         """op: 'categories' | 'tec_pow' | 'weights' (este último solo sobre el pool activo)."""
-        all_duelists = bool(self.drop_eq_all_var.get())
-        if all_duelists:
-            targets = list(self.drop_db.duelists)
-            scope = "los 39 oponentes"
-        else:
-            d = self.drop_db.get_duelist(self.selected_drop_duelist_id)
-            if not d:
-                messagebox.showinfo("Atención", "Selecciona un oponente primero.")
-                return
-            targets = [d]
-            scope = d.name
         pool_name = self.selected_drop_pool
-        titles = {
-            "categories": ("Igualar categorías",
-                           "Los 3 pools de drop (SA-POW, BCD, SA-TEC) pasarán a tener la misma lista de cartas. El mazo (Deck) no se toca."),
-            "tec_pow": ("Igualar TEC/POW",
-                        "SA-POW y SA-TEC compartirán cartas. BCD es un único pool y el mazo (Deck) no se toca."),
-            "weights": ("Igualar pesos",
-                        f"Todas las cartas del pool {pool_name} tendrán el mismo peso (2048 / nº de cartas)."),
-        }
-        title, desc = titles[op]
-        extra = ("\n\nLas cartas añadidas entran con el mayor peso que tenían en los otros pools y cada pool "
-                 "se renormaliza a 2048. Usa «Igualar pesos» después si quieres pesos iguales."
-                 if op != "weights" else "")
-        if not messagebox.askyesno(
-                f"Confirmar: {title}",
-                f"{desc}\n\nAplicar a: {scope}.{extra}\n\n"
-                "Puedes deshacer solo la última operación con «Deshacer». ¿Continuar?"):
+        plan, err = drops_svc.equalize_plan(self.drop_db, op, pool_name, bool(self.drop_eq_all_var.get()),
+                                            self.selected_drop_duelist_id)
+        if err:
+            messagebox.showinfo("Atención", err.text)
+            return
+        if not messagebox.askyesno(f"Confirmar: {plan.title}", plan.confirm_text):
             return
 
         # copia para deshacer (solo de los duelistas afectados)
-        self._drop_undo = {
-            d.duelist_id: {p: list(w) for p, w in d.pools.items()} for d in targets
-        }
-        touched = 0
-        for d in targets:
-            if op == "categories":
-                touched += d.equalize_categories()
-            elif op == "tec_pow":
-                touched += d.equalize_tec_pow()
-            else:
-                touched += 1 if d.equalize_weights(pool_name) else 0
+        self._drop_undo, _touched, msg = drops_svc.apply_equalize(plan, op, pool_name)
         self.drop_undo_btn.configure(state=tk.NORMAL)
         self._refresh_drops_table()
-        what = "cartas añadidas" if op != "weights" else "pools igualados"
-        msg = f"{title}: {touched} {what} ({scope})."
         self.status_var.set(msg)
         self.log(msg)
 
@@ -1915,10 +1754,7 @@ class ROMSuiteGUI(tk.Tk):
         snap = getattr(self, "_drop_undo", None)
         if not snap:
             return
-        for did, pools in snap.items():
-            d = self.drop_db.get_duelist(did)
-            if d:
-                d.pools = {p: list(w) for p, w in pools.items()}
+        drops_svc.restore_pools(self.drop_db, snap)
         self._drop_undo = None
         self.drop_undo_btn.configure(state=tk.DISABLED)
         self._refresh_drops_table()
@@ -1926,24 +1762,19 @@ class ROMSuiteGUI(tk.Tk):
             self.missing_undo_btn.configure(state=tk.DISABLED)
             self._refresh_missing_drops()
             self._on_reverse_search()
-        msg = f"Deshecha la última operación de igualación/alta de cartas ({len(snap)} oponente(s))."
+        msg = drops_svc.undo_message(len(snap))
         self.status_var.set(msg)
         self.log(msg)
 
     def _on_normalize_pool(self):
-        duelist = self.drop_db.get_duelist(self.selected_drop_duelist_id)
-        if not duelist:
-            return
-        pool_name = self.selected_drop_pool
-        ok = duelist.normalize_pool(pool_name)
-        if ok:
+        res = drops_svc.normalize_pool(self.drop_db, self.selected_drop_duelist_id, self.selected_drop_pool)
+        if res.ok:
             self._refresh_drops_table()
-            msg = f"Pool normalizado con éxito: {duelist.name} [{pool_name}] suma exactamente 2048."
-            self.status_var.set(msg)
-            self.log(msg)
-            messagebox.showinfo("Auto-Normalización", f"El pool {pool_name} de {duelist.name} ha sido auto-balanceado.\n\nSuma total: 2048 / 2048 (100.0%).")
-        else:
-            messagebox.showwarning("Advertencia", "No se pudo normalizar: no hay cartas con peso mayor a 0 en este pool.")
+            self.status_var.set(res.message)
+            self.log(res.message)
+            messagebox.showinfo("Auto-Normalización", res.dialog_text)
+        elif res.error:
+            messagebox.showwarning("Advertencia", res.error.text)
 
     def _on_add_card_drop_dialog(self):
         """Allows assigning drop probability to any card that currently has weight 0."""
@@ -1975,36 +1806,19 @@ class ROMSuiteGUI(tk.Tk):
         w_ent.pack(anchor="w", pady=4)
 
         def do_assign():
-            txt = card_var.get().strip()
-            cid = None
-            if txt.isdigit():
-                val = int(txt)
-                if 1 <= val <= 722:
-                    cid = val
-            if cid is None:
-                # Search by name
-                for i, name in CARD_NAMES.items():
-                    if txt.lower() in name.lower():
-                        cid = i
-                        break
-            if not cid:
-                messagebox.showerror("Error", f"No se encontró ninguna carta con '{txt}'.", parent=dlg)
+            res = drops_svc.assign_card(duelist, self.selected_drop_pool, card_var.get(), weight_var.get())
+            if not res.ok:
+                messagebox.showerror("Error", res.error.text, parent=dlg)
                 return
 
-            try:
-                w = max(1, min(POOL_TARGET_SUM, int(weight_var.get().strip())))
-            except ValueError:
-                messagebox.showerror("Error", "El peso debe ser un número entero.", parent=dlg)
-                return
-
-            duelist.set_card_weight(self.selected_drop_pool, cid, w)
+            cid = res.card_id
             dlg.destroy()
             self.selected_drop_card_id = cid
             self._refresh_drops_table()
             if self.duelist_drops_tree.exists(str(cid)):
                 self.duelist_drops_tree.selection_set(str(cid))
                 self.duelist_drops_tree.see(str(cid))
-            self.status_var.set(f"Carta #{cid:03d} agregada al drop de {duelist.name} [{self.selected_drop_pool}] con peso {w}.")
+            self.status_var.set(res.message)
 
         btn_row = ttk.Frame(dlg)
         btn_row.pack(fill=tk.X, padx=20, pady=16)
@@ -2026,21 +1840,7 @@ class ROMSuiteGUI(tk.Tk):
 
         def task():
             try:
-                mod_disc = PS1DiscImage(path)
-                slus_k = wa_k = None
-                for k in mod_disc.file_table:
-                    if any(x in k.upper() for x in ("SLUS_", "SLES_", "SLPM_")):
-                        slus_k = k
-                    elif "WA_MRG.MRG" in k.upper():
-                        wa_k = k
-
-                if not wa_k:
-                    raise ValueError("No se encontró DATA/WA_MRG.MRG en el mod.")
-
-                mod_wa = mod_disc.extract_file(wa_k)
-                mod_exe = mod_disc.extract_file(slus_k) if slus_k else None
-
-                imported = self.drop_db.import_from_mod(mod_wa, mod_exe, include_deck=False)
+                imported = drops_svc.import_drops_from_mod(self.drop_db, path)
 
                 def on_done():
                     self.progress_bar.stop()
@@ -2068,55 +1868,15 @@ class ROMSuiteGUI(tk.Tk):
     # ------------------------------------------------------------------
 
     def _on_reverse_search(self, _event=None):
-        query = self.reverse_search_var.get().strip().lower()
-        rank_filter = self.reverse_rank_filter_var.get()
+        res = drops_svc.reverse_search(self.drop_db, self.reverse_search_var.get(), self.reverse_rank_filter_var.get())
 
         for item in self.reverse_search_tree.get_children():
             self.reverse_search_tree.delete(item)
 
-        if not query:
-            self.reverse_results_count_var.set("Coincidencias: 0")
-            return
+        for row in res.rows:
+            self.reverse_search_tree.insert("", tk.END, iid=str(row.iid), values=row.values)
 
-        # Find matching cards
-        matched_cids = []
-        if query.isdigit():
-            val = int(query)
-            if 1 <= val <= 722:
-                matched_cids.append(val)
-        for cid, name in CARD_NAMES.items():
-            if query in name.lower() and cid not in matched_cids:
-                matched_cids.append(cid)
-            if len(matched_cids) >= 15:
-                break
-
-        results = []
-        for cid in matched_cids:
-            drops = self.drop_db.search_card_drops(cid)
-            for d in drops:
-                if rank_filter != "Todos los rangos" and d["pool_name"] != rank_filter:
-                    continue
-                results.append(d)
-
-        # Sort descending by percentage
-        results.sort(key=lambda x: x["percentage"], reverse=True)
-
-        for idx, r in enumerate(results[:200]):
-            self.reverse_search_tree.insert(
-                "", tk.END,
-                iid=str(idx),
-                values=(
-                    f"{r['duelist_id']:02d}",
-                    r["duelist_name"],
-                    r["rank_badge"],
-                    f"{r['weight']} / {POOL_TARGET_SUM}",
-                    f"{r['percentage']:.2f} %",
-                    f"#{r['card_id']:03d} {r['card_name']}",
-                    RANK_INFO[r["pool_name"]]["title"]
-                )
-            )
-
-        self.reverse_results_count_var.set(f"Coincidencias: {len(results)}")
+        self.reverse_results_count_var.set(res.count_text)
         first_items = self.reverse_search_tree.get_children()
         if first_items:
             self.reverse_search_tree.selection_set(first_items[0])

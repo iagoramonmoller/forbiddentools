@@ -23,6 +23,7 @@ class DropEdit:
     card_id: int = 0
     weight: int = 0
     count: int = 0
+    duelist_name: str = ""
 
 
 # ----------------------------------------------------------------------
@@ -111,9 +112,12 @@ def save_weight(drop_db, duelist_id: int, pool_name: str, cid: int, text: str) -
     if not duelist:
         return DropEdit(False)
     duelist.set_card_weight(pool_name, cid, new_w)
-    pct = (new_w / float(POOL_TARGET_SUM)) * 100.0
-    msg = f"Drop actualizado: {duelist.name} [{pool_name}] -> #{cid:03d} {get_card_name(cid)} = {new_w}/2048 ({pct:.2f}%)"
-    return DropEdit(True, None, msg, card_id=cid, weight=new_w)
+    return DropEdit(True, None, drop_update_message(duelist.name, pool_name, cid, new_w), card_id=cid, weight=new_w, duelist_name=duelist.name)
+
+
+def drop_update_message(duelist_name: str, pool_name: str, cid: int, weight: int) -> str:
+    pct = (weight / float(POOL_TARGET_SUM)) * 100.0
+    return f"Drop actualizado: {duelist_name} [{pool_name}] -> #{cid:03d} {get_card_name(cid)} = {weight}/2048 ({pct:.2f}%)"
 
 
 def normalize_pool(drop_db, duelist_id: int, pool_name: str) -> DropEdit:
