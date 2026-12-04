@@ -1,7 +1,7 @@
-/* Inter se empaqueta en fonts/ (sin CDN). Mientras falte el archivo se usa Segoe UI/sistema. */
+/* Inter (OFL, ver fonts/OFL.txt) va empaquetada en fonts/ (sin CDN); si no carga, tokens.css cae a Segoe UI/sistema. */
 @font-face {
   font-family: "Inter";
-  src: local("Inter"), url("../fonts/Inter-Variable.woff2") format("woff2");
+  src: url("../fonts/Inter-Variable.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }

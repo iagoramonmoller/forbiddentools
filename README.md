@@ -224,3 +224,5 @@ Contributions, bug reports, and pull requests are warmly welcomed! Please read [
 This project is released under the **[MIT License](LICENSE)**.
 
 **Disclaimer:** *Yu-Gi-Oh!* and *Yu-Gi-Oh! Forbidden Memories* are registered trademarks of Konami Digital Entertainment and Kazuki Takahashi. This project is an independent research and educational endeavor created under fair use principles for game preservation and modding. No copyrighted commercial game assets or ROMs are distributed within this repository.
+
+The new web UI bundles the **Inter** typeface (`webui/static/fonts/Inter-Variable.woff2`, v4.1 from the official rsms/inter release), licensed under the SIL Open Font License 1.1 — see `webui/static/fonts/OFL.txt`.
