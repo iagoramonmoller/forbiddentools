@@ -161,7 +161,9 @@ UI.modal = function (opts) {
     done(value === undefined ? null : value);
   };
   const foot = el("div", { class: "modal-foot" }, (opts.buttons || []).map(b => {
-    const btn = UI.button(b.label, { kind: b.kind || "secondary", disabled: b.disabled, onclick: () => close(b.value === undefined ? b.label : b.value) });
+    /* b.onclick(close, btn): manejador propio (el diálogo no se cierra solo); si no, el botón cierra con su `value`. */
+    const btn = UI.button(b.label, { kind: b.kind || "secondary", disabled: b.disabled,
+      onclick: () => (b.onclick ? b.onclick(close, btn) : close(b.value === undefined ? b.label : b.value)) });
     if (b.left) btn.classList.add("left");
     if (b.id) btn.id = b.id;
     return btn;

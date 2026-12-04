@@ -70,3 +70,29 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .seg.light { background: var(--soft); border: 1px solid var(--border); min-width: 180px; }
 .seg.light button { color: var(--text-2); }
 .seg.light button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+/* ---------- Pantalla Proyecto ---------- */
+.screen .card { max-width: 760px; }
+.stack { display: grid; gap: 12px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.muted { color: var(--text-2); font-size: 12px; font-weight: 500; }
+.card-meta { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-soft); color: var(--text-2); font-size: 12px; font-weight: 500; }
+.card.strip { display: flex; align-items: center; gap: 16px; background: var(--soft); }
+.card.strip .card-text { flex: 1; min-width: 0; }
+.card.strip .card-title { font-size: 14px; font-weight: 600; }
+.card.strip .card-desc { font-size: 12px; font-weight: 500; color: var(--text-2); }
+.screen > .banner { max-width: 760px; margin-bottom: 14px; }
+.screen > .banner > .btn { align-self: flex-start; height: 24px; padding: 0 6px; }
+.unsaved { margin-right: 4px; }
+.unsaved::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.stackrow { gap: 14px; justify-content: flex-start; }
+.pathbox { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; background: var(--soft); border: 1px solid var(--border-soft); border-radius: 7px; padding: 7px 10px; word-break: break-all; }
+.sigrow { display: flex; align-items: baseline; gap: 12px; }
+.siglabel { flex: 0 0 150px; color: var(--text-2); font-size: 12px; }
+.sigrow code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+.pickrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.twocol { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.modal-body h3 { margin: 0 0 6px; font-size: 12px; color: var(--text-2); font-weight: 600; }
+ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+ul.plain.small { font-size: 12px; }

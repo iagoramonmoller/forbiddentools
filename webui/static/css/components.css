@@ -168,3 +168,5 @@
 .card-head .card-text { flex: 1; min-width: 0; }
 .card-head .card-title { font-size: 14px; font-weight: 600; }
 .card-head .card-desc { font-size: 12px; font-weight: 500; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+[hidden] { display: none !important; }

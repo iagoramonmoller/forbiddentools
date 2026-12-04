@@ -36,7 +36,7 @@ const SYSTEM = [
 ];
 const ALL = MODULES.concat(SYSTEM);
 
-const app = { state: null, texts: {}, summary: null, route: "project", logLines: [] };
+const app = { state: null, texts: {}, route: "project", logLines: [], banner: null };
 
 function t(key, params) {
   let s = app.texts[key];
@@ -71,12 +71,15 @@ function renderNav() {
   section("ui.nav.system", SYSTEM);
 }
 
-function renderStatus() {
+function renderTopbar() {
   const loaded = app.state.iso_loaded;
   const s = document.getElementById("iso-status");
   s.className = "iso-status " + (loaded ? "loaded" : "pending");
   s.textContent = loaded ? t("ui.status.loaded") : t("ui.status.pending");
   document.getElementById("iso-path").textContent = loaded ? app.state.iso_path : "";
+  const u = document.getElementById("unsaved");
+  u.hidden = !app.state.dirty;
+  u.textContent = t("ui.topbar.unsaved");
 }
 
 function seg(containerId, items, current, onPick, light) {
@@ -94,28 +97,19 @@ function renderScreen() {
   const m = ALL.find(x => x.id === app.route) || ALL[0];
   const screen = document.getElementById("screen");
   const kids = [el("h1", {}, t(m.label)), el("p", { class: "subtitle" }, t(m.sub))];
-  if (m.id === "project") kids.push(summaryCard());
+  if (m.id === "project") kids.push(...Project.render());
   else if (m.id === "preferences") kids.push(prefsCard());
   else if (m.id === "log") kids.push(el("pre", { class: "card", id: "log-box" }, app.logLines.join("\n")));
   else kids.push(el("div", { class: "placeholder" }, t("ui.placeholder.soon")));
   screen.replaceChildren(...kids);
 }
 
-function summaryCard() {
-  const s = app.summary || {};
-  const dl = el("dl", { class: "kv" },
-    el("dt", {}, t("ui.summary.iso")), el("dd", {}, s.iso_name || "—"),
-    el("dt", {}, t("ui.summary.cards")), el("dd", {}, String(s.cards ?? 0)),
-    el("dt", {}, t("ui.summary.fusions")), el("dd", {}, String(s.fusions ?? 0)),
-    el("dt", {}, t("ui.summary.duelists")), el("dd", {}, String(s.duelists ?? 0)),
-    el("dt", {}, t("ui.summary.output")), el("dd", {}, el("span", { class: "tag" }, s.default_output_name || "—")));
-  return el("div", { class: "card" }, el("h2", {}, t("ui.summary.title")), dl);
-}
-
 function prefsCard() {
   const row = (label, id) => el("div", { class: "pref-row" }, el("span", {}, label), el("div", { class: "seg light", id }));
+  const rem = UI.switch(t("ui.prefs.remember"), { checked: app.state.remember_session, onchange: async (v) => { app.state = await api().set_remember_session(v); } });
   const card = el("div", { class: "card" },
-    row(t("ui.lang.label"), "pref-lang"), row(t("ui.theme.label"), "pref-theme"));
+    row(t("ui.lang.label"), "pref-lang"), row(t("ui.theme.label"), "pref-theme"),
+    el("div", { class: "pref-row stackrow" }, rem, el("div", { class: "muted" }, t("ui.prefs.remember_desc"))));
   queueMicrotask(() => {
     seg(document.getElementById("pref-lang"), app.state.languages.map(l => [l, l.toUpperCase()]), app.state.language, setLanguage);
     seg(document.getElementById("pref-theme"), app.state.themes.map(m => [m, m === "light" ? t("ui.theme.light") : t("ui.theme.dark")]), app.state.theme, setTheme);
@@ -130,7 +124,7 @@ function applyStaticTexts() {
 }
 
 function renderAll() {
-  applyStaticTexts(); renderNav(); renderStatus(); renderFooter(); renderScreen();
+  applyStaticTexts(); renderNav(); renderTopbar(); renderFooter(); renderScreen();
 }
 
 function go(id) {
@@ -150,24 +144,32 @@ async function setTheme(theme) {
   app.state = await api().set_theme(theme);
   renderAll();
 }
-async function refreshSummary() { app.summary = await api().get_session_summary(); }
-
 window.onBackendEvent = async function (event, payload) {
-  if (event === "state") { app.state = payload; await refreshSummary(); renderAll(); go(app.route); }
+  if (event === "state") { app.state = payload; renderAll(); go(app.route); }
   if (event === "log") { app.logLines.push(payload); const b = document.getElementById("log-box"); if (b) b.textContent = app.logLines.join("\n"); }
+  if (event === "progress" && progressHandler) progressHandler(payload);
+  if (event === "close_requested") Project.onCloseRequested();
 };
+
+async function pollStatus() {
+  try {
+    const st = await api().get_project_status();
+    if (app.state && (st.dirty !== app.state.dirty || st.project_name !== app.state.project_name)) {
+      app.state = Object.assign({}, app.state, { dirty: st.dirty, project_path: st.project_path, project_name: st.project_name });
+      renderTopbar();
+    }
+  } catch (e) { /* la ventana se está cerrando */ }
+}
 
 async function boot() {
   app.state = await api().get_state();
   app.texts = await api().get_texts(app.state.language);
-  await refreshSummary();
   const hash = location.hash.replace(/^#\//, "");
   app.route = ALL.some(m => m.id === hash) ? hash : "project";
-  document.getElementById("load-iso").addEventListener("click", async () => {
-    const res = await api().choose_base_iso();
-    if (res) { app.state = await api().get_state(); app.summary = res; renderAll(); }
-  });
   renderAll(); go(app.route);
+  setInterval(pollStatus, 2500);
+  window.addEventListener("focus", pollStatus);
+  const r = await Project.restoreLastSession();
 }
 
 if (window.pywebview && window.pywebview.api) boot();
