@@ -28,6 +28,7 @@ from core.card_renderer import (
 from core.validation import (collect_export_errors, format_issues, ExportIssue, card_value_problems, duplicate_passwords,
                              password_problem, unsupported_chars, text_letters, NAME_MAX_LETTERS, DESC_MAX_LETTERS)
 from core.builder import DiscRecompiler
+from services.session import SuiteSession
 from ui.title_tab import TitleScreenTab
 from ui.project_actions import ProjectActions
 from core.changelog import take_snapshot, snapshot_from_iso, render_pre_changelog
@@ -216,7 +217,34 @@ class SortableTreeview(ttk.Treeview):
             super().heading(col, text=base + arrow)
 
 
+def _session_attr(name):
+    """Atributo de ROMSuiteGUI que vive en la SuiteSession (los tests y las pestañas siguen usando app.<nombre>)."""
+    return property(lambda self: getattr(self.session, name),
+                    lambda self, value: setattr(self.session, name, value))
+
+
+def _option_attr(name):
+    """Igual que _session_attr, pero para una opción simple de session.options."""
+    return property(lambda self: getattr(self.session.options, name),
+                    lambda self, value: setattr(self.session.options, name, value))
+
+
 class ROMSuiteGUI(tk.Tk):
+    # Estado de datos: lo posee la sesión (services/session.py), sin Tk.
+    card_db = _session_attr("card_db")
+    fusion_db = _session_attr("fusion_db")
+    deck_db = _session_attr("deck_db")
+    drop_db = _session_attr("drop_db")
+    starter_deck_db = _session_attr("starter_deck_db")
+    graphics_db = _session_attr("graphics_db")
+    field_spells_db = _session_attr("field_spells_db")
+    base_iso_path = _session_attr("base_iso_path")
+    imported_mod_path = _session_attr("imported_mod_path")
+    baseline_snapshot = _session_attr("baseline_snapshot")
+    original_snapshot = _session_attr("original_snapshot")
+    original_iso_name = _session_attr("original_iso_name")
+    restore_atan_table = _option_attr("restore_atan_table")
+
     def __init__(self):
         super().__init__()
 
@@ -224,18 +252,8 @@ class ROMSuiteGUI(tk.Tk):
         self.geometry("1120x760")
         self.minsize(980, 660)
 
-        # In-memory databases
-        self.card_db = CardDatabase()
-        self.fusion_db = FusionDatabase()
-        self.deck_db = DeckDatabase()
-        self.drop_db = DropDatabase()
-        self.starter_deck_db = StarterDeckDatabase()
-        self.graphics_db = CardGraphicsDatabase()
-        self.base_iso_path = ""
-        self.baseline_snapshot = None  # estado al cargar la ISO; base del changelog
-        self.original_snapshot = None  # ISO original SLUS-01411 (se carga a mano en cada sesión)
-        self.original_iso_name = ""
-        self.restore_atan_table = False  # restaurar tabla atan vanilla al compilar
+        # Bancos de datos, rutas, snapshots y opciones de motor: en la sesión (sin Tk)
+        self.session = SuiteSession()
         self._restore_menus = []         # menús «Restaurar originales» (uno por pestaña)
         self._restore_undo = None        # última restauración (para deshacer)
         self.restore_events = []         # restauraciones hechas en esta sesión (van al changelog)
@@ -264,7 +282,6 @@ class ROMSuiteGUI(tk.Tk):
         self.quick_add_starter_var = tk.StringVar(value="")
 
         # Duel Fields / Field Spells state
-        self.field_spells_db = FieldSpellDatabase()
         self.selected_field_id = 0
         self.field_selector_var = tk.StringVar(value="0: 🏛️ Normal (Coliseo Egipcio)")
         self.field_preset_var = tk.StringVar(value="Forbidden Memories Clásico (PS1)")
@@ -316,11 +333,15 @@ class ROMSuiteGUI(tk.Tk):
         self.text_capacity_var = tk.StringVar(value="")
         self._text_capacity_job = None
         self.import_cpu_ai_var = tk.BooleanVar(value=False)
-        self.imported_mod_path = ""
         self.engine_mode_var = tk.StringVar(value="suite")      # solo "suite" (x1-x100); el motor X5 original ya no se ofrece
         self.remove_engine_var = tk.BooleanVar(value=False)     # quitar el motor de la base (vuelve al juego original)
         self.starchip_bonus_var = tk.StringVar(value="0")       # ZONA DE PELIGRO: parche de código
         self.allow_8bit_var = tk.BooleanVar(value=False)        # ZONA DE PELIGRO: pools de drop de 8 bits
+        # Las opciones simples viven en session.options: cada cambio de variable se copia a la sesión.
+        for _var, _opt in ((self.drop_multiplier_var, "drop_multiplier"), (self.engine_mode_var, "engine_mode"),
+                           (self.remove_engine_var, "remove_engine"), (self.starchip_bonus_var, "starchip_bonus"),
+                           (self.allow_8bit_var, "allow_8bit"), (self.import_cpu_ai_var, "import_cpu_ai")):
+            self._bind_option(_var, _opt)
         self.export_errors = []
         self.export_banner_var = tk.StringVar(value="")
         self._compiling = False
@@ -342,6 +363,15 @@ class ROMSuiteGUI(tk.Tk):
         self._build_ui()
 
         # (Sin carga automática de ISO: ya no hay rutas fijas; la base se elige a mano o con un proyecto .fmproj.)
+
+    def _bind_option(self, var, option: str):
+        def sync(*_):
+            try:
+                setattr(self.session.options, option, var.get())
+            except tk.TclError:
+                pass
+        sync()
+        var.trace_add("write", sync)
 
     def _setup_styles(self):
         self.style = ttk.Style(self)
@@ -1006,21 +1036,9 @@ class ROMSuiteGUI(tk.Tk):
 
         def task():
             try:
-                mod_disc = PS1DiscImage(path)
-                mod_slus_key = None
-                mod_wa_key = None
-                for k in mod_disc.file_table:
-                    if "SLUS_" in k.upper() or "SLES_" in k.upper() or "SLPM_" in k.upper():
-                        mod_slus_key = k
-                    elif "WA_MRG.MRG" in k.upper():
-                        mod_wa_key = k
-
-                if not mod_slus_key or not mod_wa_key:
-                    raise ValueError("No se encontraron SLUS o WA_MRG.MRG en el mod.")
-
-                mod_exe = mod_disc.extract_file(mod_slus_key)
-                mod_wa  = mod_disc.extract_file(mod_wa_key)
-                deck_pools = self.drop_db.import_deck_from_mod(mod_wa, mod_exe)
+                res = self.session.import_mod(path)
+                f_count, drop_count, s_count = res.fusion_count, res.drop_count, res.starter_count
+                mod_atan_ok, mod_atan_bad = res.atan_ok, res.atan_bad_bytes
 
                 def on_done():
                     self.progress_bar.stop()
@@ -4345,40 +4363,17 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
     # Validación en tiempo real que BLOQUEA la exportación
     # ------------------------------------------------------------------
     def _current_engine_params(self):
-        try:
-            mult = int(str(self.drop_multiplier_var.get()).strip())
-        except ValueError:
-            mult = 0
-        if self.engine_mode_var.get() == "x5":
-            mult = 5
-        if self.remove_engine_var.get():
-            mult = 1
-        return mult
+        return self.session.engine_multiplier()
 
     def _starchip_bonus_value(self):
-        raw = str(self.starchip_bonus_var.get()).strip() or "0"
-        if not raw.isdigit() or int(raw) > 0x7FFF:
-            return None
-        return int(raw)
+        return self.session.starchip_bonus_value()
 
     def _collect_export_errors(self):
-        errors = list(collect_export_errors(
-            card_db=self.card_db, fusion_db=self.fusion_db, deck_db=self.deck_db, drop_db=self.drop_db,
-            starter_deck_db=self.starter_deck_db, drop_multiplier=self._current_engine_params(),
-            allow_8bit_drops=bool(self.allow_8bit_var.get())))
-        if self._starchip_bonus_value() is None:
-            errors.append(ExportIssue("Zona de Peligro", "El bono de starchips debe ser un entero entre 0 y 32767."))
-        return errors
+        return self.session.collect_export_errors()
 
     def _export_check(self):
         """Recalcula los errores bloqueantes, actualiza el aviso rojo y el botón de compilar."""
-        if not self.card_db.cards:
-            self.export_errors = []
-        else:
-            try:
-                self.export_errors = self._collect_export_errors()
-            except Exception as exc:
-                self.export_errors = [ExportIssue("Validación", f"Error al validar: {exc}")]
+        self.export_errors = self.session.check_export()
         if self.export_errors:
             first = "  |  ".join(str(e) for e in self.export_errors[:2])
             self.export_banner_var.set(f"⛔ EXPORTACIÓN BLOQUEADA ({len(self.export_errors)} error(es)): {first}"
@@ -4730,13 +4725,12 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
         def task():
             try:
-                snap = snapshot_from_iso(path)
+                snap = self.session.read_original(path)
 
                 def on_done():
                     self.progress_bar.stop()
                     self.progress_bar.configure(mode="determinate", value=100)
-                    self.original_snapshot = snap
-                    self.original_iso_name = os.path.basename(path)
+                    self.session.apply_original(snap, path)
                     self.status_var.set(f"ISO original cargada como referencia: {self.original_iso_name}")
                     self.log(f"ISO original de referencia cargada: {path}")
                     self._update_restore_menus()
@@ -4767,37 +4761,9 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
         def task():
             try:
-                self.log(f"Abriendo imagen de disco: {path}")
-                iso = PS1DiscImage(path)
-                slus_key = None
-                wa_key = None
-                for k in iso.file_table:
-                    if "SLUS_" in k.upper() or "SLES_" in k.upper() or "SLPM_" in k.upper():
-                        slus_key = k
-                    elif "WA_MRG.MRG" in k.upper():
-                        wa_key = k
-                slus_key = slus_key or "SLUS_014.11"
-                wa_key = wa_key or "DATA/WA_MRG.MRG"
-
-                exe_bytes = iso.extract_file(slus_key)
-                wa_bytes = iso.extract_file(wa_key)
-
-                c_count = self.card_db.load_from_exe_and_wa(exe_bytes, wa_bytes)
-                f_count = self.fusion_db.load_from_wa(wa_bytes)
-                self.deck_db.load_from_wa_and_exe(wa_bytes, exe_bytes)
-                d_count = self.drop_db.load_from_wa(wa_bytes, exe_bytes)
-                s_count = self.starter_deck_db.load_from_wa(wa_bytes)
-                self.graphics_db.set_wa_data(wa_bytes)
-                atan_ok = atan_table_is_vanilla(exe_bytes)
-                atan_bad = 0 if atan_ok else atan_table_diff_bytes(exe_bytes)
-
-                self.base_iso_path = path
-                # Foto del estado recién cargado: el changelog se calcula contra ella.
-                self.baseline_snapshot = take_snapshot(
-                    card_db=self.card_db, fusion_db=self.fusion_db, deck_db=self.deck_db,
-                    drop_db=self.drop_db, starter_deck_db=self.starter_deck_db,
-                    graphics_db=self.graphics_db, field_spells_db=self.field_spells_db,
-                )
+                res = self.session.load_base(path, log_cb=self.log)
+                c_count, f_count, d_count, s_count = res.card_count, res.fusion_count, res.drop_count, res.starter_count
+                atan_ok, atan_bad = res.atan_ok, res.atan_bad_bytes
 
                 def on_done():
                     self.progress_bar.stop()
@@ -5728,7 +5694,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 def on_done():
                     self.progress_bar.stop()
                     self.progress_bar.configure(mode="determinate", value=100)
-                    drop_fmt = "16-bit (Vanilla/mods)" if self.drop_db.is_16bit else "8-bit (Vanilla/Estándar)"
+                    drop_fmt = "16-bit (Vanilla/mods)" if res.drop_is_16bit else "8-bit (Vanilla/Estándar)"
                     self.status_var.set(f"¡Importación completa! 722 cartas, {f_count:,} fusiones, {drop_count} drops, {s_count} starter slots.")
                     self.fusions_count_var.set(f"Fusiones: {f_count:,}")
                     self.log(f"Importados con éxito datos de {os.path.basename(path)}.")
@@ -5770,7 +5736,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         threading.Thread(target=task, daemon=True).start()
 
     def _on_compile_rom(self):
-        if not self.base_iso_path or not os.path.isfile(self.base_iso_path):
+        if not self.session.base_ready():
             messagebox.showwarning("Atención", "Por favor carga una imagen ROM / ISO base primero.")
             return
         self._export_check()
@@ -5778,10 +5744,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             self._show_export_errors()
             return
 
-        default_out = os.path.join(
-            os.path.dirname(self.base_iso_path),
-            f"YGO_FM_Modded_Drop{self.drop_multiplier_var.get()}.iso"
-        )
+        default_out = self.session.default_output_path()
 
         out_path = filedialog.asksaveasfilename(
             title="Guardar Nueva ROM / ISO Compilada",
@@ -5790,11 +5753,6 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         )
         if not out_path:
             return
-
-        try:
-            drop_mult = int(self.drop_multiplier_var.get())
-        except ValueError:
-            drop_mult = 100
 
         if self.original_snapshot is None:
             proceed = messagebox.askyesno(
@@ -5812,9 +5770,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             "Texto libre que irá al inicio del changelog de esta ROM\n(déjalo vacío si no quieres notas):",
             parent=self
         ) or ""
-        if self.restore_events:
-            ev = "Restauraciones manuales a los valores de la ISO original:\n" + "\n".join(f"- {e}" for e in self.restore_events)
-            build_notes = (build_notes + "\n\n" + ev) if build_notes else ev
+        build_notes = self.session.compose_build_notes(build_notes, self.restore_events)
 
         self._compiling = True
         self.compile_btn.configure(state=tk.DISABLED)
@@ -5844,32 +5800,17 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
         def task():
             try:
-                res = DiscRecompiler.build(
-                    base_disc_path=self.base_iso_path,
-                    output_image_path=out_path,
-                    card_db=self.card_db,
-                    fusion_db=self.fusion_db,
-                    deck_db=self.deck_db,
-                    drop_db=self.drop_db,
-                    starter_deck_db=self.starter_deck_db,
-                    graphics_db=self.graphics_db,
-                    field_spells_db=self.field_spells_db,
-                    mod_disc_path=self.imported_mod_path if self.import_cpu_ai_var.get() else None,
-                    drop_multiplier=drop_mult,
+                res = self.session.build(
+                    out_path,
                     progress_cb=update_prog,
                     warning_cb=ask_warnings,
-                    baseline_snapshot=self.baseline_snapshot,
                     build_notes=build_notes,
-                    original_snapshot=self.original_snapshot,
-                    restore_atan_table=self.restore_atan_table,
-                    starchip_bonus=self._starchip_bonus_value() or 0,
-                    engine_mode=self.engine_mode_var.get(),
-                    remove_engine=bool(self.remove_engine_var.get()),
-                    allow_8bit_drops=bool(self.allow_8bit_var.get()),
-                    title_picture=self.title_picture,
-                    title_dither=bool(self.title_dither_var.get()),
-                    title_write_wa=bool(self.title_write_wa_var.get()),
-                    title_background=getattr(self, 'title_background_spec', None)
+                    extra=dict(
+                        title_picture=self.title_picture,
+                        title_dither=bool(self.title_dither_var.get()),
+                        title_write_wa=bool(self.title_write_wa_var.get()),
+                        title_background=getattr(self, 'title_background_spec', None),
+                    ),
                 )
 
                 if res.blocked:
