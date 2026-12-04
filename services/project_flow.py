@@ -1,0 +1,258 @@
+"""Flujo del módulo Proyecto de la nueva interfaz (sin Tkinter ni pywebview; devuelve datos puros).
+
+Cubre: cargar la ISO original (solo Vanilla), abrir / guardar / extraer ``.fmproj``, detectar cambios sin guardar y
+generar la ROM. Reutiliza ``core.project`` y ``SuiteSession``; no contiene texto de usuario (códigos + parámetros).
+
+Resultados: diccionarios simples con ``ok`` y, si falla, ``motivo`` (código estable que la UI traduce).
+Un proyecto SIEMPRE es relativo a la Vanilla: la base cargada es la Vanilla (se valida con ``services.vanilla``).
+"""
+import copy
+import os
+import threading
+from typing import Any, Callable, Dict, List, Optional
+
+from core import project as P
+from services import vanilla
+from services.session import SuiteSession
+
+Progress = Optional[Callable[[str, int, int], None]]   # (etapa, n, total)
+
+
+class Cancelled(Exception):
+    pass
+
+
+def engine_from_options(session: SuiteSession) -> Dict[str, Any]:
+    """Configuración de motor del proyecto a partir de las opciones de la sesión (valores no numéricos -> por defecto)."""
+    o = session.options
+
+    def num(v, default):
+        try:
+            return int(str(v).strip() or default)
+        except ValueError:
+            return default
+    return P.normalize_engine({
+        "mode": o.engine_mode,
+        "drop_multiplier": num(o.drop_multiplier, 1),
+        "starchip_bonus": num(o.starchip_bonus, 0),
+        "allow_8bit_drops": bool(o.allow_8bit),
+        "restore_atan_table": bool(o.restore_atan_table),
+        "remove_engine": bool(o.remove_engine),
+    })
+
+
+class ProjectFlow:
+    def __init__(self, session: Optional[SuiteSession] = None):
+        self.session = session or SuiteSession()
+        self.signature: Optional[Dict[str, str]] = None   # firma de la Vanilla cargada
+        self.project_path = ""
+        self.mod_name = ""
+        self.mod_version = ""
+        self._van_state: Optional[Dict[str, Any]] = None
+        self._clean: Any = None
+        self._pending: Optional[Dict[str, Any]] = None
+        self._cancel = threading.Event()
+
+    # ------------------------------------------------------------------ estado
+    def loaded(self) -> bool:
+        return self.signature is not None and self.session.base_ready()
+
+    def _state(self) -> Dict[str, Any]:
+        s = self.session
+        return P.capture_state(card_db=s.card_db, fusion_db=s.fusion_db, deck_db=s.deck_db, drop_db=s.drop_db,
+                               starter_deck_db=s.starter_deck_db, graphics_db=s.graphics_db,
+                               field_spells_db=s.field_spells_db)
+
+    def _token(self):
+        return (self._state(), engine_from_options(self.session), self.mod_name, self.mod_version)
+
+    def mark_clean(self) -> None:
+        self._clean = self._token() if self.loaded() else None
+
+    def is_dirty(self) -> bool:
+        """Hay cambios respecto a lo último cargado / guardado / abierto (cartas, fusiones, pools, motor, datos del MOD)."""
+        return bool(self.loaded() and self._clean is not None and self._token() != self._clean)
+
+    def status(self) -> Dict[str, Any]:
+        return {"loaded": self.loaded(), "dirty": self.is_dirty(), "project_path": self.project_path,
+                "project_name": os.path.basename(self.project_path) if self.project_path else "",
+                "mod_name": self.mod_name, "mod_version": self.mod_version,
+                "iso_path": self.session.base_iso_path if self.loaded() else ""}
+
+    def set_mod_info(self, name: Optional[str] = None, version: Optional[str] = None) -> Dict[str, Any]:
+        if name is not None:
+            self.mod_name = str(name).strip()
+        if version is not None:
+            self.mod_version = str(version).strip()
+        return self.status()
+
+    # ------------------------------------------------------------------ cargar la ISO original (solo Vanilla)
+    def cancel(self) -> None:
+        self._cancel.set()
+
+    def _check_cancel(self) -> None:
+        if self._cancel.is_set():
+            raise Cancelled()
+
+    def load_original(self, path: str, progress: Progress = None, log_cb=None) -> Dict[str, Any]:
+        """Valida la firma Vanilla y, solo si coincide, carga la base. No toca la sesión si falla o se cancela."""
+        self._cancel.clear()
+        step = (lambda name, n: progress(name, n, 3)) if progress else (lambda *_: None)
+        try:
+            step("verify", 1)
+            chk = vanilla.check_vanilla(path)
+            self._check_cancel()
+            if not chk["ok"]:
+                return dict(chk, path=path)
+            step("read", 2)
+            nuevo = SuiteSession()
+            res = nuevo.load_base(path, log_cb=log_cb)
+            if self._cancel.is_set():   # cancelado durante la lectura (atómica): se descarta
+                raise Cancelled()
+            self.session.__dict__.update(nuevo.__dict__)
+            self.signature = chk["encontrado"]
+            self._van_state = self._state()
+            self.project_path = ""
+            self._pending = None
+            self.mark_clean()
+            step("done", 3)
+            return dict(chk, path=path, cards=res.card_count, fusions=res.fusion_count, drops=res.drop_count,
+                        starter=res.starter_count)
+        except Cancelled:
+            return {"ok": False, "motivo": "cancelled", "esperado": list(vanilla.VANILLA_SIGNATURES), "encontrado": None, "path": path}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "motivo": "read_error", "esperado": list(vanilla.VANILLA_SIGNATURES), "encontrado": None,
+                    "path": path, "error": str(exc)}
+
+    # ------------------------------------------------------------------ guardar
+    def save_project(self, path: str) -> Dict[str, Any]:
+        if not self.loaded():
+            return {"ok": False, "motivo": "no_iso"}
+        base_hash = {"slus_sha256": self.signature["slus"], "wa_mrg_sha256": self.signature["wa"]}
+        name = self.mod_name or os.path.splitext(os.path.basename(path))[0]
+        try:
+            proj, warns = P.build_project(self._van_state, self._state(), engine=engine_from_options(self.session),
+                                          base_hash=base_hash, name=name)
+            if self.mod_version:
+                proj.data["mod_version"] = self.mod_version
+            out = P.save_project(path, proj)
+        except P.ProjectError as exc:
+            return {"ok": False, "motivo": "write_error", "error": str(exc)}
+        except OSError as exc:
+            return {"ok": False, "motivo": "write_error", "error": str(exc)}
+        self.project_path = out
+        self.mark_clean()
+        return {"ok": True, "path": out, "summary": proj.summary(), "warnings": list(warns)}
+
+    # ------------------------------------------------------------------ abrir (vista previa + aplicar)
+    def open_preview(self, path: str) -> Dict[str, Any]:
+        """Lee el proyecto y simula aplicarlo sobre una COPIA de la sesión para listar conflictos; no cambia nada."""
+        if not self.loaded():
+            return {"ok": False, "motivo": "no_iso"}
+        try:
+            proj = P.load_project(path)
+        except P.ProjectError as exc:
+            return {"ok": False, "motivo": "invalid_project", "error": str(exc)}
+        want = proj.data.get("base", {})
+        got = {"slus_sha256": self.signature["slus"], "wa_mrg_sha256": self.signature["wa"]}
+        mismatch = None
+        if want.get("slus_sha256") and (want.get("slus_sha256") != got["slus_sha256"]
+                                        or want.get("wa_mrg_sha256") != got["wa_mrg_sha256"]):
+            mismatch = {"proyecto": {"slus": want.get("slus_sha256"), "wa": want.get("wa_mrg_sha256")},
+                        "cargada": {"slus": got["slus_sha256"], "wa": got["wa_mrg_sha256"]}}
+        s = self.session
+        rep = P.apply_project(proj, card_db=copy.deepcopy(s.card_db), fusion_db=copy.deepcopy(s.fusion_db),
+                              deck_db=copy.deepcopy(s.deck_db), drop_db=copy.deepcopy(s.drop_db),
+                              starter_deck_db=copy.deepcopy(s.starter_deck_db), graphics_db=copy.deepcopy(s.graphics_db),
+                              field_spells_db=None, conflict_policy="keep")
+        self._pending = {"project": proj, "path": path}
+        return {"ok": True, "path": path, "name": proj.data.get("name", ""), "mod_version": proj.data.get("mod_version", ""),
+                "summary": proj.summary(), "base_mismatch": mismatch,
+                "old_version": bool(proj.data.get("fields")),
+                "conflicts": [{k: c[k] for k in ("section", "key", "expected", "actual")} for c in rep.conflicts],
+                "applied": sum(rep.applied.values()), "warnings": _clean_warnings(proj.warnings + rep.warnings)}
+
+    def open_apply(self, policy: str = "keep") -> Dict[str, Any]:
+        """Aplica el proyecto de la última vista previa. policy: keep (conservar la sesión) | overwrite (usar el proyecto)."""
+        if self._pending is None:
+            return {"ok": False, "motivo": "no_pending"}
+        if policy not in ("keep", "overwrite"):
+            return {"ok": False, "motivo": "bad_policy"}
+        proj, path = self._pending["project"], self._pending["path"]
+        s = self.session
+        rep = P.apply_project(proj, card_db=s.card_db, fusion_db=s.fusion_db, deck_db=s.deck_db, drop_db=s.drop_db,
+                              starter_deck_db=s.starter_deck_db, graphics_db=s.graphics_db, field_spells_db=None,
+                              conflict_policy=policy)
+        e = rep.engine
+        o = s.options
+        o.engine_mode, o.drop_multiplier = "suite", str(e["drop_multiplier"])
+        o.starchip_bonus, o.allow_8bit = str(e["starchip_bonus"]), bool(e["allow_8bit_drops"])
+        o.remove_engine, o.restore_atan_table = bool(e["remove_engine"]), bool(e["restore_atan_table"])
+        self.mod_name = str(proj.data.get("name", "") or "")
+        self.mod_version = str(proj.data.get("mod_version", "") or "")
+        self.project_path = path
+        self._pending = None
+        self.mark_clean()
+        return {"ok": True, "path": path, "applied": dict(rep.applied), "conflicts": len(rep.conflicts),
+                "warnings": _clean_warnings(proj.warnings + rep.warnings), "export_errors": list(rep.export_errors)}
+
+    def discard_pending(self) -> None:
+        self._pending = None
+
+    # ------------------------------------------------------------------ extraer de una ISO de mod
+    def extract(self, mod_path: str, name: str, out_path: str, vanilla_path: str = "",
+                progress: Progress = None) -> Dict[str, Any]:
+        """Crea un .fmproj comparando ``mod_path`` con la Vanilla (la cargada o ``vanilla_path``)."""
+        van = vanilla_path or (self.session.base_iso_path if self.loaded() else "")
+        if not van:
+            return {"ok": False, "motivo": "no_iso"}
+        if vanilla_path:
+            chk = vanilla.check_vanilla(vanilla_path)
+            if not chk["ok"]:
+                return dict(chk, path=vanilla_path, quien="vanilla")
+        step = (lambda n: progress("extract", n, 2)) if progress else (lambda *_: None)
+        if not os.path.isfile(mod_path):
+            return {"ok": False, "motivo": "not_found", "quien": "mod"}
+        try:
+            step(1)
+            proj, rep = P.extract_project(mod_path, van, name=name)
+            step(2)
+            out = P.save_project(out_path, proj)
+        except ValueError:
+            return {"ok": False, "motivo": "not_an_image", "quien": "mod"}
+        except (P.ProjectError, OSError) as exc:
+            return {"ok": False, "motivo": "write_error", "error": str(exc)}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "motivo": "read_error", "error": str(exc), "quien": "mod"}
+        return {"ok": True, "path": out, "summary": proj.summary(), "complete": rep.complete,
+                "warnings": list(rep.warnings), "unmapped": len(rep.unmapped),
+                "unmapped_bytes": sum(r["size"] for r in rep.unmapped), "engine_state": rep.engine_state}
+
+    # ------------------------------------------------------------------ generar la ROM (diálogo simple, etapa 7 lo amplía)
+    def generate_rom(self, out_path: str, progress_cb=None) -> Dict[str, Any]:
+        if not self.loaded():
+            return {"ok": False, "motivo": "no_iso"}
+        issues = self.session.check_export()
+        if issues:
+            return {"ok": False, "motivo": "blocked", "issues": [getattr(i, "text", str(i)) for i in issues]}
+        warned: List[str] = []
+
+        def warning_cb(warnings):   # conservador: con advertencias no se escribe nada (la etapa 7 añade la confirmación)
+            warned.extend(str(w) for w in warnings)
+            return False
+        try:
+            res = self.session.build(out_path, progress_cb=progress_cb, warning_cb=warning_cb)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "motivo": "build_error", "error": str(exc)}
+        if getattr(res, "aborted", False):
+            return {"ok": False, "motivo": "warnings", "warnings": warned}
+        if getattr(res, "blocked", False):
+            return {"ok": False, "motivo": "blocked", "issues": list(getattr(res, "errors", []))}
+        if not getattr(res, "success", False):
+            return {"ok": False, "motivo": "build_error", "error": "; ".join(str(e) for e in getattr(res, "errors", []))}
+        return {"ok": True, "iso": res.output_iso, "cue": res.output_cue, "changelog": res.output_changelog}
+
+
+def _clean_warnings(items: List[str]) -> List[str]:
+    """Sin el aviso de los campos de duelo: el diálogo de proyecto antiguo ya lo explica."""
+    return [w for w in items if "duelo" not in w.lower()]
