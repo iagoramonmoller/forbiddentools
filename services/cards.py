@@ -231,3 +231,13 @@ def resolve_card_input(card_db, text: str) -> Optional[int]:
         if txt_lower in card_display_name(card_db, cid).lower():
             return cid
     return None
+
+
+def card_object(card_db, cid: int):
+    """Carta completa si está cargada, o una carta válida con el nombre canónico."""
+    from core.card_data import CARD_NAMES
+    from core.cards import Card
+    c = card_db.get(cid)
+    if c:
+        return c
+    return Card(card_id=cid, name=CARD_NAMES.get(cid, f"Carta #{cid:03d}"))
