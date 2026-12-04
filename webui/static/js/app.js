@@ -96,8 +96,14 @@ function renderFooter() {
 function renderScreen() {
   const m = ALL.find(x => x.id === app.route) || ALL[0];
   const screen = document.getElementById("screen");
-  const kids = [el("h1", {}, t(m.label)), el("p", { class: "subtitle" }, t(m.sub))];
+  const panels = m.id === "cards" || m.id === "fusions";
+  screen.classList.toggle("has-panels", panels);
+  const actions = m.id === "cards" ? Cards.headerActions() : m.id === "fusions" ? Fusions.headerActions() : [];
+  const kids = [el("div", { class: "screen-head" }, el("div", {}, el("h1", {}, t(m.label)), el("p", { class: "subtitle" }, t(m.sub))),
+    actions.length ? el("div", { class: "head-actions" }, actions) : null)];
   if (m.id === "project") kids.push(...Project.render());
+  else if (m.id === "cards") kids.push(...Cards.render());
+  else if (m.id === "fusions") kids.push(...Fusions.render());
   else if (m.id === "preferences") kids.push(prefsCard());
   else if (m.id === "log") kids.push(el("pre", { class: "card", id: "log-box" }, app.logLines.join("\n")));
   else kids.push(el("div", { class: "placeholder" }, t("ui.placeholder.soon")));
@@ -145,7 +151,8 @@ async function setTheme(theme) {
   renderAll();
 }
 window.onBackendEvent = async function (event, payload) {
-  if (event === "state") { app.state = payload; renderAll(); go(app.route); }
+  if (event === "state") { app.state = payload; app.cardNames = null; CardView.cache.clear(); renderAll(); go(app.route); }
+  if (event === "dirty") { app.state = Object.assign({}, app.state, { dirty: payload.dirty, project_path: payload.project_path, project_name: payload.project_name }); renderTopbar(); }
   if (event === "log") { app.logLines.push(payload); const b = document.getElementById("log-box"); if (b) b.textContent = app.logLines.join("\n"); }
   if (event === "progress" && progressHandler) progressHandler(payload);
   if (event === "close_requested") Project.onCloseRequested();

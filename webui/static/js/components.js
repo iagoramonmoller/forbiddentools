@@ -195,3 +195,39 @@ UI.modal = function (opts) {
   promise.close = close; promise.root = overlay; promise.modal = modal;
   return promise;
 };
+
+UI.icons.caret = "M6 9l6 6 6-6";
+UI.icons.tri = "M9 5l8 7-8 7z";
+
+/* Menú desplegable: `trigger` es el botón; `items` = [{label, onclick, disabled}] o una función (puede ser async) que los da al abrir. */
+UI.menu = function (trigger, items) {
+  const host = el("span", { class: "menu-host" }, trigger);
+  let list = null;
+  const close = () => {
+    if (!list) return;
+    list.remove(); list = null;
+    document.removeEventListener("mousedown", onDoc, true);
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onDoc = (e) => { if (list && !host.contains(e.target)) close(); };
+  const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); trigger.focus(); } };
+  trigger.addEventListener("click", async () => {
+    if (list) return close();
+    const its = typeof items === "function" ? await items() : items;
+    list = el("div", { class: "menu-list", role: "menu" }, its.map(it =>
+      el("button", { class: "menu-item", type: "button", role: "menuitem", disabled: !!it.disabled, onclick: () => { close(); if (it.onclick) it.onclick(); } }, it.label)));
+    host.append(list);
+    document.addEventListener("mousedown", onDoc, true);
+    document.addEventListener("keydown", onKey, true);
+    const first = list.querySelector(".menu-item:not(:disabled)");
+    if (first) first.focus();
+  });
+  host.close = close;
+  return host;
+};
+
+/* Estado vacío (búsqueda sin resultados): icono, título, texto y botón opcional. */
+UI.empty = function (title, desc, actionLabel, onaction) {
+  return el("div", { class: "empty" }, svg(UI.icons.search, "ico"), el("div", { class: "empty-title" }, title), el("div", {}, desc),
+    actionLabel ? UI.button(actionLabel, { kind: "secondary", onclick: onaction }) : null);
+};
