@@ -33,6 +33,7 @@ from services import cards as cards_svc
 from services import fusions as fusions_svc
 from services import opponents as opp_svc
 from services import drops as drops_svc
+from services import starter as starter_svc
 from ui.title_tab import TitleScreenTab
 from ui.project_actions import ProjectActions
 from core.changelog import take_snapshot, snapshot_from_iso, render_pre_changelog
@@ -406,11 +407,7 @@ class ROMSuiteGUI(tk.Tk):
 
     def get_card_object(self, cid: int) -> Card:
         """Returns the full Card object if loaded, or a valid populated fallback."""
-        c = self.card_db.get(cid)
-        if c:
-            return c
-        name = CARD_NAMES.get(cid, f"Carta #{cid:03d}")
-        return Card(card_id=cid, name=name)
+        return cards_svc.card_object(self.card_db, cid)
 
     def _build_ui(self):
         # 1. Top Header & Unified Controls Bar
@@ -2256,55 +2253,24 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         self.starter_card_renderer = CardCanvasRenderer(self.starter_card_canvas, graphics_db=self.graphics_db)
 
     def _parse_selected_pool_filter(self) -> Optional[int]:
-        txt = self.starter_pool_filter_var.get()
-        if "Todos" in txt:
-            return None
-        for i in range(7):
-            if f"Pool {i}" in txt:
-                return i
-        return None
+        return starter_svc.parse_pool_filter(self.starter_pool_filter_var.get())
 
     def _refresh_starter_deck_table(self):
         """Populates the starter deck tree with cards in pool."""
         if not hasattr(self, 'starter_tree'):
             return
 
-        query = self.starter_search_var.get().strip().lower()
         pool_filter = self._parse_selected_pool_filter()
-        active_cards = self.starter_deck_db.get_active_cards(pool_filter=pool_filter)
+        table = starter_svc.starter_table(self.starter_deck_db, self.card_db, pool_filter, self.starter_search_var.get())
 
         for item in self.starter_tree.get_children():
             self.starter_tree.delete(item)
 
-        matched_count = 0
-        for item in active_cards:
-            cid = item["card_id"]
-            name = self.get_card_display_name(cid)
-            if query and (query not in name.lower() and query not in str(cid)):
-                continue
+        for row in table.rows:
+            self.starter_tree.insert("", tk.END, iid=str(row.card_id), values=row.values)
 
-            self.starter_tree.insert(
-                "", tk.END,
-                iid=str(cid),
-                values=(
-                    f"#{cid:03d}",
-                    name,
-                    item.get("pool_name", f"Pool {item.get('pool_index', 0)}"),
-                    f"{item['weight']} / 2048",
-                    f"{item['pool_pct']:.3f} %",
-                    f"{item['deck_prob_pct']:.2f} %",
-                    f"{item['expected_copies']:.2f}"
-                )
-            )
-            matched_count += 1
-
-        if pool_filter is not None and pool_filter < len(self.starter_deck_db.pools):
-            p_obj = self.starter_deck_db.pools[pool_filter]
-            p_sum = p_obj.total_weight
-            self.starter_slots_sum_var.set(f"Pool {pool_filter} Suma: {p_sum}/2048 (Tiros: {p_obj.draws})")
-        else:
-            self.starter_slots_sum_var.set("7 Pools Activos (40 cartas mazo)")
-        self.starter_count_var.set(f"Cartas en vista: {matched_count}")
+        self.starter_slots_sum_var.set(table.slots_sum_text)
+        self.starter_count_var.set(table.count_text)
 
         # Select first item if nothing selected
         if self.starter_tree.get_children() and not self.starter_tree.selection():
@@ -2328,34 +2294,17 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         cname = self.get_card_display_name(cid)
         self.edit_starter_card_name_var.set(f"#{cid:03d} {cname}")
 
-        pool_idx = self._parse_selected_pool_filter()
-        if pool_idx is None:
-            pool_idx = self.starter_deck_db.route_card_to_pool(cid)
+        info = starter_svc.selected_card(self.starter_deck_db, cid, self._parse_selected_pool_filter())
+        if info.pool_text is not None:
+            self.edit_starter_pool_var.set(info.pool_text)
 
-        pool_options = [
-            "Pool 0: Monstruos Menores (16 cartas)",
-            "Pool 1: Monstruos Medios (16 cartas)",
-            "Pool 2: Monstruos Mayores (4 cartas)",
-            "Pool 3: Monstruos Clave / Jefes (1 carta)",
-            "Pool 4: Magias de Limpieza (1 carta)",
-            "Pool 5: Magias de Campo (1 carta)",
-            "Pool 6: Magias de Equipo (1 carta)"
-        ]
-        if 0 <= pool_idx < len(pool_options):
-            self.edit_starter_pool_var.set(pool_options[pool_idx])
-
-        weight = self.starter_deck_db.get_pool_weight(cid, pool_idx)
-        self.edit_starter_weight_var.set(str(weight))
+        self.edit_starter_weight_var.set(str(info.weight))
         if hasattr(self, 'starter_slider'):
-            self.starter_slider.set(weight)
+            self.starter_slider.set(info.weight)
 
-        pool_pct = self.starter_deck_db.get_card_percentage(cid, pool_index=pool_idx)
-        deck_prob = self.starter_deck_db.get_authentic_probability_in_deck(cid)
-        expected = self.starter_deck_db.get_authentic_expected_copies(cid)
-
-        self.edit_starter_pool_pct_var.set(f"{pool_pct:.3f} %")
-        self.edit_starter_deck_prob_var.set(f"{deck_prob:.2f} %")
-        self.edit_starter_expected_var.set(f"{expected:.2f} copias")
+        self.edit_starter_pool_pct_var.set(info.pool_pct_text)
+        self.edit_starter_deck_prob_var.set(info.deck_prob_text)
+        self.edit_starter_expected_var.set(info.expected_text)
 
         # Render preview
         card = self.get_card_object(cid)
@@ -2366,23 +2315,18 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         cid = self.selected_starter_card_id
         if not cid:
             return
-        p_txt = self.edit_starter_pool_var.get()
-        p_idx = int(p_txt.split(":")[0].replace("Pool", "").strip())
-        w = self.starter_deck_db.get_pool_weight(cid, p_idx)
+        w = starter_svc.weight_in_pool(self.starter_deck_db, cid, self.edit_starter_pool_var.get())
         self.edit_starter_weight_var.set(str(w))
         if hasattr(self, 'starter_slider'):
             self.starter_slider.set(w)
         self._update_starter_prob_labels(w)
 
     def _on_starter_weight_typed(self, _event=None):
-        try:
-            val = int(self.edit_starter_weight_var.get().strip())
-            val = max(0, min(2048, val))
+        val = starter_svc.clamp_typed_weight(self.edit_starter_weight_var.get())
+        if val is not None:
             if hasattr(self, 'starter_slider'):
                 self.starter_slider.set(val)
             self._update_starter_prob_labels(val)
-        except ValueError:
-            pass
 
     def _on_starter_slider_moved(self, val_str):
         try:
@@ -2396,20 +2340,10 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         cid = self.selected_starter_card_id
         if not cid:
             return
-        p_txt = self.edit_starter_pool_var.get()
-        try:
-            p_idx = int(p_txt.split(":")[0].replace("Pool", "").strip())
-        except (ValueError, IndexError):
-            p_idx = 0
-        pool_pct = (weight / 2048.0) * 100.0
-        draws = self.starter_deck_db.pools[p_idx].draws if p_idx < len(self.starter_deck_db.pools) else 1
-        p_none = (1.0 - (weight / 2048.0)) ** draws if weight < 2048 else 0.0
-        deck_prob = max(0.0, min(100.0, (1.0 - p_none) * 100.0))
-        expected = draws * (weight / 2048.0)
-
-        self.edit_starter_pool_pct_var.set(f"{pool_pct:.3f} %")
-        self.edit_starter_deck_prob_var.set(f"{deck_prob:.2f} %")
-        self.edit_starter_expected_var.set(f"{expected:.2f} copias")
+        pct, prob, expected = starter_svc.prob_label_texts(self.starter_deck_db, weight, self.edit_starter_pool_var.get())
+        self.edit_starter_pool_pct_var.set(pct)
+        self.edit_starter_deck_prob_var.set(prob)
+        self.edit_starter_expected_var.set(expected)
 
     def _on_quick_set_starter_weight(self, weight: int):
         self.edit_starter_weight_var.set(str(weight))
@@ -2424,24 +2358,14 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             messagebox.showinfo("Atención", "Por favor selecciona una carta primero.")
             return
 
-        try:
-            new_weight = int(self.edit_starter_weight_var.get().strip())
-            new_weight = max(0, min(2048, new_weight))
-        except ValueError:
-            messagebox.showerror("Error", "El peso debe ser un número entero entre 0 y 2048.")
+        res = starter_svc.save_weight(self.starter_deck_db, self.card_db, cid, self.edit_starter_pool_var.get(),
+                                      self.edit_starter_weight_var.get())
+        if not res.ok:
+            messagebox.showerror("Error", res.error.text)
             return
 
-        p_txt = self.edit_starter_pool_var.get()
-        try:
-            p_idx = int(p_txt.split(":")[0].replace("Pool", "").strip())
-        except (ValueError, IndexError):
-            p_idx = 0
-
-        self.starter_deck_db.set_pool_card_weight(p_idx, cid, new_weight)
-        cname = self.get_card_display_name(cid)
-        msg = f"Peso actualizado para #{cid:03d} {cname} en Pool {p_idx}: {new_weight} / 2048."
-        self.status_var.set(msg)
-        self.log(msg)
+        self.status_var.set(res.message)
+        self.log(res.message)
         self._refresh_starter_deck_table()
         if self.starter_tree.exists(str(cid)):
             self.starter_tree.selection_set(str(cid))
@@ -2453,31 +2377,24 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             messagebox.showinfo("Atención", "Por favor selecciona una carta primero.")
             return
 
-        cname = self.get_card_display_name(cid)
         p_txt = self.edit_starter_pool_var.get()
-        try:
-            p_idx = int(p_txt.split(":")[0].replace("Pool", "").strip())
-        except (ValueError, IndexError):
-            p_idx = 0
-        if messagebox.askyesno("Confirmar eliminación", f"¿Deseas quitar a #{cid:03d} {cname} de Pool {p_idx} (peso 0)?"):
-            self.starter_deck_db.remove_card(cid, pool_index=p_idx)
+        if messagebox.askyesno("Confirmar eliminación", starter_svc.remove_confirm_text(self.card_db, cid, p_txt)):
+            msg = starter_svc.remove_card(self.starter_deck_db, self.card_db, cid, p_txt)
             self._refresh_starter_deck_table()
-            self.status_var.set(f"#{cid:03d} {cname} eliminada de Pool {p_idx}.")
+            self.status_var.set(msg)
 
     def _on_normalize_starter_deck(self):
-        p_filter = self._parse_selected_pool_filter()
-        self.starter_deck_db.normalize(pool_index=p_filter)
+        msg = starter_svc.normalize(self.starter_deck_db, self._parse_selected_pool_filter())
         self._refresh_starter_deck_table()
-        msg = f"Pool {p_filter} normalizado a 2048." if p_filter is not None else "Todos los 7 pools normalizados a 2048."
         self.status_var.set(msg)
-        messagebox.showinfo("Normalización Exitosa", f"{msg}\nSuma de pesos verificada en 2048 por pool.")
+        messagebox.showinfo("Normalización Exitosa", f"{msg}{starter_svc.NORMALIZE_OK_SUFFIX}")
 
     def _on_reset_starter_deck(self):
-        if messagebox.askyesno("Confirmar restablecimiento", "¿Deseas restablecer los 7 pools del mazo inicial a los valores originales de Vanilla?"):
-            self.starter_deck_db.reset_to_vanilla()
+        if messagebox.askyesno("Confirmar restablecimiento", starter_svc.RESET_CONFIRM_TEXT):
+            starter_svc.reset_to_vanilla(self.starter_deck_db)
             self._refresh_starter_deck_table()
-            self.status_var.set("Mazo inicial restablecido a Vanilla (7 pools).")
-            messagebox.showinfo("Restablecido", "Los 7 pools del mazo inicial han sido restaurados con la distribución original de Yu-Gi-Oh! Forbidden Memories.")
+            self.status_var.set(starter_svc.RESET_DONE_STATUS)
+            messagebox.showinfo("Restablecido", starter_svc.RESET_DONE_TEXT)
 
     def _on_quick_add_starter_card(self):
         query = self.quick_add_starter_var.get().strip()
@@ -2485,24 +2402,18 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             return
         cid = self._resolve_card_input(query)
         if not cid:
-            messagebox.showerror("Carta no encontrada", f"No se encontró ninguna carta que coincida con '{query}'.\nIngresa un número (1-722) o parte del nombre.")
+            messagebox.showerror("Carta no encontrada", starter_svc.not_found_text(query))
             return
 
-        cname = self.get_card_display_name(cid)
-        curr = self.starter_deck_db.get_weight(cid)
-        new_weight = curr + 10 if curr > 0 else 10
-        self.starter_deck_db.set_card_weight(cid, new_weight)
+        res = starter_svc.quick_add(self.starter_deck_db, self.card_db, cid)
         self._refresh_starter_deck_table()
         if self.starter_tree.exists(str(cid)):
             self.starter_tree.selection_set(str(cid))
             self.starter_tree.see(str(cid))
             self._on_starter_card_selected()
         self.quick_add_starter_var.set("")
-        p_idx = self.starter_deck_db.route_card_to_pool(cid)
-        pw = self.starter_deck_db.get_pool_weight(cid, p_idx)
-        msg = f"#{cid:03d} {cname} asignada a Pool {p_idx} con peso {pw}/2048 ({new_weight} slots)."
-        self.status_var.set(msg)
-        self.log(msg)
+        self.status_var.set(res.message)
+        self.log(res.message)
 
     def _on_quick_add_with_prob_prompt(self):
         """Open the focused probability prompt for the card entered in quick add, or for the selected card."""
@@ -2510,7 +2421,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         if query:
             cid = self._resolve_card_input(query)
             if not cid:
-                messagebox.showerror("Carta no encontrada", f"No se encontró ninguna carta que coincida con '{query}'.\nIngresa un número (1-722) o parte del nombre.")
+                messagebox.showerror("Carta no encontrada", starter_svc.not_found_text(query))
                 return
             self.quick_add_starter_var.set("")
             self._on_prompt_add_card_to_starter(card_id=cid)
@@ -2551,16 +2462,10 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             messagebox.showerror("Error", f"ID de carta #{cid} fuera de rango (1-722).")
             return
 
-        cname = self.get_card_display_name(cid)
-        card = self.get_card_object(cid)
-
-        # Determine best starting pool
-        curr_pool_idx = self._parse_selected_pool_filter()
-        if curr_pool_idx is None:
-            curr_pool_idx = self.starter_deck_db.route_card_to_pool(cid)
-
-        curr_w = self.starter_deck_db.get_pool_weight(cid, curr_pool_idx)
-        curr_pct = self.starter_deck_db.get_card_percentage(cid, pool_index=curr_pool_idx)
+        info = starter_svc.prompt_info(self.starter_deck_db, self.card_db, cid, self._parse_selected_pool_filter())
+        cname = info.cname
+        curr_pool_idx = info.pool_index
+        curr_w = info.cur_weight
 
         dlg = tk.Toplevel(self)
         dlg.title(f"🎴 Asignar al Mazo Inicial - #{cid:03d} {cname}")
@@ -2582,14 +2487,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             bg="#252532"
         ).pack(anchor="w", padx=12, pady=(10, 2))
 
-        if card:
-            tname = CARD_TYPES[card.type_id] if card.type_id < len(CARD_TYPES) else "Monstruo"
-            if card.type_id < 20:
-                details_txt = f"Tipo: {tname} | ATK: {card.atk} / DEF: {card.def_} | GS1: {card.gs1_name}"
-            else:
-                details_txt = f"Tipo: {tname} | Magia / Trampa / Ritual"
-        else:
-            details_txt = "Carta Yu-Gi-Oh! Forbidden Memories"
+        details_txt = info.details_text
 
         tk.Label(
             header_frame,
@@ -2601,9 +2499,9 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
         status_lbl = tk.Label(
             header_frame,
-            text=f"✔ Ya en Pool {curr_pool_idx} con peso {curr_w}/2048 ({curr_pct:.2f}%)" if curr_w > 0 else "⚪ No incluida actualmente en este pool (0 peso)",
+            text=info.status_text,
             font=("Segoe UI", 9, "bold"),
-            fg="#00FF66" if curr_w > 0 else "#A0A0A0",
+            fg="#00FF66" if info.status_ok else "#A0A0A0",
             bg="#252532"
         )
         status_lbl.pack(anchor="w", padx=12, pady=(0, 10))
@@ -2617,15 +2515,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         pool_row.pack(fill=tk.X, pady=(2, 6))
         ttk.Label(pool_row, text="Pool de Asignación:", font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
 
-        pool_options = [
-            "Pool 0: Monstruos Menores (16 cartas)",
-            "Pool 1: Monstruos Medios (16 cartas)",
-            "Pool 2: Monstruos Mayores (4 cartas)",
-            "Pool 3: Monstruos Clave / Jefes (1 carta)",
-            "Pool 4: Magias de Limpieza (1 carta)",
-            "Pool 5: Magias de Campo (1 carta)",
-            "Pool 6: Magias de Equipo (1 carta)"
-        ]
+        pool_options = list(starter_svc.POOL_OPTIONS)
         var_pool = tk.StringVar(value=pool_options[curr_pool_idx])
         cb_pool = ttk.Combobox(pool_row, textvariable=var_pool, values=pool_options, state="readonly", width=32)
         cb_pool.pack(side=tk.LEFT, padx=10)
@@ -2640,7 +2530,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             font=("Segoe UI", 10, "bold")
         ).pack(side=tk.LEFT)
 
-        default_w = curr_w if curr_w > 0 else 48
+        default_w = info.default_weight
         var_weight = tk.StringVar(value=str(default_w))
 
         spin_weight = ttk.Spinbox(
@@ -2689,41 +2579,26 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         _updating = [False]
 
         def get_selected_pool_index():
-            txt = var_pool.get()
-            try:
-                return int(txt.split(":")[0].replace("Pool", "").strip())
-            except (ValueError, IndexError):
-                return 0
+            return starter_svc.parse_pool_index(var_pool.get())
 
         def update_stats(*args):
             if _updating[0]:
                 return
             _updating[0] = True
             try:
-                raw_text = var_weight.get().strip()
-                if not raw_text:
-                    return
-                val = int(raw_text)
-                val = max(1, min(2048, val))
-            except ValueError:
-                return
+                val = starter_svc.prompt_clamp(var_weight.get())
             finally:
                 _updating[0] = False
+            if val is None:
+                return
 
             if slider_var.get() != float(val):
                 slider_var.set(float(val))
 
-            p_idx = get_selected_pool_index()
-            draws = self.starter_deck_db.pools[p_idx].draws if p_idx < len(self.starter_deck_db.pools) else 1
-            pool_pct = (val / 2048.0) * 100.0
-            p_none = (1.0 - (val / 2048.0)) ** draws if val < 2048 else 0.0
-            deck_prob = max(0.0, min(100.0, (1.0 - p_none) * 100.0))
-            expected = draws * (val / 2048.0)
-
-            p_name = self.starter_deck_db.pools[p_idx].name
-            lbl_prob_shot.config(text=f"• Probabilidad por tiro en {p_name} ({draws} tiros): {val}/2048 ({pool_pct:.2f}%)")
-            lbl_prob_deck.config(text=f"• Probabilidad de tener ≥1 copia en el Mazo Inicial: {deck_prob:.1f}%")
-            lbl_expected.config(text=f"• Copias promedio esperadas en el mazo: {expected:.2f}")
+            shot, deck, expected = starter_svc.prompt_stats_texts(self.starter_deck_db, val, get_selected_pool_index())
+            lbl_prob_shot.config(text=shot)
+            lbl_prob_deck.config(text=deck)
+            lbl_expected.config(text=expected)
 
         def on_slider_changed(val_str):
             if _updating[0]:
@@ -2738,18 +2613,12 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
         def on_pool_changed(e=None):
             p_idx = get_selected_pool_index()
-            w = self.starter_deck_db.get_pool_weight(cid, p_idx)
-            if w > 0:
+            w, status_text, included = starter_svc.prompt_pool_status(self.starter_deck_db, cid, p_idx)
+            if included:
                 var_weight.set(str(w))
-                status_lbl.config(
-                    text=f"✔ Ya en Pool {p_idx} con peso {w}/2048 ({(w/2048.0)*100:.2f}%)",
-                    fg="#00FF66"
-                )
+                status_lbl.config(text=status_text, fg="#00FF66")
             else:
-                status_lbl.config(
-                    text=f"⚪ No incluida actualmente en Pool {p_idx} (0 peso)",
-                    fg="#A0A0A0"
-                )
+                status_lbl.config(text=status_text, fg="#A0A0A0")
             update_stats()
 
         cb_pool.bind("<<ComboboxSelected>>", on_pool_changed)
@@ -2783,16 +2652,12 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         action_label = "💾 Guardar en Mazo Inicial"
 
         def confirm_add():
-            try:
-                w = int(var_weight.get().strip())
-                if not (1 <= w <= 2048):
-                    raise ValueError()
-            except ValueError:
-                messagebox.showerror("Error", "Por favor ingresa un peso válido entre 1 y 2048.", parent=dlg)
+            p_idx = get_selected_pool_index()
+            res = starter_svc.prompt_confirm(self.starter_deck_db, self.card_db, cid, p_idx, var_weight.get())
+            if not res.ok:
+                messagebox.showerror("Error", res.error.text, parent=dlg)
                 return
 
-            p_idx = get_selected_pool_index()
-            self.starter_deck_db.set_pool_card_weight(p_idx, cid, w)
             self._refresh_starter_deck_table()
 
             if hasattr(self, 'starter_tree') and self.starter_tree.exists(str(cid)):
@@ -2800,23 +2665,10 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 self.starter_tree.see(str(cid))
                 self._on_starter_card_selected()
 
-            pool_pct = (w / 2048.0) * 100.0
-            draws = self.starter_deck_db.pools[p_idx].draws if p_idx < len(self.starter_deck_db.pools) else 1
-            p_none = (1.0 - (w / 2048.0)) ** draws if w < 2048 else 0.0
-            deck_prob = max(0.0, min(100.0, (1.0 - p_none) * 100.0))
-
-            msg = f"#{cid:03d} {cname} asignada a Pool {p_idx} con peso {w}/2048 ({pool_pct:.2f}% tiro, {deck_prob:.1f}% en mazo)."
-            self.status_var.set(msg)
-            self.log(msg)
+            self.status_var.set(res.message)
+            self.log(res.message)
             dlg.destroy()
-            messagebox.showinfo(
-                "Mazo Inicial Actualizado",
-                f"¡#{cid:03d} {cname} asignada exitosamente a Pool {p_idx}!\n\n"
-                f"• Peso asignado: {w} / 2048\n"
-                f"• Probabilidad por tiro en pool: {pool_pct:.2f}%\n"
-                f"• Probabilidad en Mazo Inicial (40 cartas): {deck_prob:.1f}%\n\n"
-                f"Al exportar la ROM, el cambio quedará grabado directamente en DATA/WA_MRG.MRG (sector 7983)."
-            )
+            messagebox.showinfo("Mazo Inicial Actualizado", res.dialog_text)
 
         btn_confirm = ttk.Button(bottom_frame, text=action_label, style="Action.TButton", command=confirm_add)
         btn_confirm.pack(side=tk.RIGHT, padx=(6, 0))
@@ -2918,16 +2770,10 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         tk.Label(insp_box, textvariable=prob_stats_var, font=("Segoe UI", 8, "italic"), fg="#00FF66", bg="#1E1E24").pack(anchor="w", pady=2)
 
         def update_dlg_stats(*args):
-            try:
-                w = int(var_weight.get().strip())
-                w = max(0, min(1024, w))
-            except ValueError:
+            txt = starter_svc.catalog_stats_text(var_weight.get())
+            if txt is None:
                 return
-            pool_pct = (w / 1024.0) * 100.0
-            p_none = (1.0 - (w / 1024.0)) ** 40 if w < 1024 else 0.0
-            deck_prob = max(0.0, min(100.0, (1.0 - p_none) * 100.0))
-            expected = 40.0 * (w / 1024.0)
-            prob_stats_var.set(f"Tiro: {pool_pct:.2f}% | Mazo 40: {deck_prob:.1f}% | Copias: {expected:.2f}")
+            prob_stats_var.set(txt)
 
         ent_w.bind("<KeyRelease>", update_dlg_stats)
         ent_w.bind("<FocusOut>", update_dlg_stats)
@@ -2970,13 +2816,11 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             card = self.get_card_object(cid)
             sel_card_var.set(f"#{cid:03d} {cname}")
 
-            cur_w = self.starter_deck_db.get_weight(cid)
-            if cur_w > 0:
-                cur_pct = (cur_w / 1024.0) * 100.0
-                status_pool_var.set(f"En Pool Actual: {cur_w} slots ({cur_pct:.2f}%)")
-                var_weight.set(str(cur_w))
-            else:
-                status_pool_var.set("En Pool Actual: No incluida (0 slots)")
+            csel = starter_svc.catalog_selection(self.starter_deck_db, cid)
+            status_pool_var.set(csel.status_text)
+            if csel.set_weight is not None:
+                var_weight.set(csel.set_weight)
+            elif csel.ensure_default:
                 if int(var_weight.get() or "0") == 0:
                     var_weight.set("10")
 
@@ -2987,35 +2831,12 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         cat_tree.bind("<<TreeviewSelect>>", on_cat_card_selected)
 
         def populate_catalog():
-            q = var_search.get().strip().lower()
-            t_filter = var_type.get()
-
             for item in cat_tree.get_children():
                 cat_tree.delete(item)
 
             shown = 0
-            for cid in range(1, 723):
-                card = self.get_card_object(cid)
-                cname = self.get_card_display_name(cid)
-                tname = CARD_TYPES[card.type_id] if card and card.type_id < len(CARD_TYPES) else "Monster"
-
-                if t_filter != "Todos" and tname != t_filter:
-                    continue
-
-                if q and (q not in cname.lower() and q not in str(cid) and q not in tname.lower()):
-                    continue
-
-                cur_w = self.starter_deck_db.get_weight(cid)
-                pool_txt = f"✔ {cur_w} slots" if cur_w > 0 else "—"
-                stats_txt = f"{card.atk}/{card.def_}" if card and card.type_id < 20 else "—"
-
-                cat_tree.insert("", tk.END, iid=str(cid), values=(
-                    f"#{cid:03d}",
-                    cname,
-                    tname,
-                    stats_txt,
-                    pool_txt
-                ))
+            for row in starter_svc.catalog_rows(self.starter_deck_db, self.card_db, var_search.get(), var_type.get()):
+                cat_tree.insert("", tk.END, iid=str(row.card_id), values=row.values)
                 shown += 1
 
             lbl_count.configure(text=f"Cartas: {shown} / 722")
@@ -3039,34 +2860,19 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             cid = cur_selected_dlg_cid[0]
             if not cid or not (1 <= cid <= 722):
                 return
-            try:
-                w = int(var_weight.get().strip())
-                w = max(0, min(2048, w))
-            except ValueError:
-                messagebox.showerror("Error", "El peso debe ser un número entero entre 0 y 2048.", parent=dlg)
+            res = starter_svc.catalog_apply(self.starter_deck_db, self.card_db, cid, var_weight.get())
+            if not res.ok:
+                messagebox.showerror("Error", res.error.text, parent=dlg)
                 return
 
-            self.starter_deck_db.set_card_weight(cid, w)
             self._refresh_starter_deck_table()
-            cname = self.get_card_display_name(cid)
 
             if cat_tree.exists(str(cid)):
-                card = self.get_card_object(cid)
-                tname = CARD_TYPES[card.type_id] if card and card.type_id < len(CARD_TYPES) else "Monster"
-                stats_txt = f"{card.atk}/{card.def_}" if card and card.type_id < 20 else "—"
-                pool_txt = f"✔ {w} peso" if w > 0 else "—"
-                cat_tree.item(str(cid), values=(f"#{cid:03d}", cname, tname, stats_txt, pool_txt))
+                cat_tree.item(str(cid), values=res.row_values)
 
-            if w > 0:
-                cur_pct = (w / 2048.0) * 100.0
-                status_pool_var.set(f"En Pool Actual: {w}/2048 ({cur_pct:.2f}%)")
-                msg = f"#{cid:03d} {cname} agregada/actualizada con peso {w}/2048 en el Mazo Inicial."
-            else:
-                status_pool_var.set("En Pool Actual: No incluida (0 peso)")
-                msg = f"#{cid:03d} {cname} retirada del Mazo Inicial (0 peso)."
-
-            self.status_var.set(msg)
-            self.log(msg)
+            status_pool_var.set(res.status_text)
+            self.status_var.set(res.message)
+            self.log(res.message)
 
         ttk.Button(btn_box, text="➕ Aplicar al Mazo Inicial", style="Action.TButton", command=apply_add_to_pool).pack(fill=tk.X, pady=2)
         ttk.Button(btn_box, text="🗑️ Quitar del Mazo (0 peso)", command=lambda: [var_weight.set("0"), apply_add_to_pool()]).pack(fill=tk.X, pady=2)
@@ -3083,28 +2889,11 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             return
 
         try:
-            iso = PS1DiscImage(path)
-            slus_key = None
-            wa_key = None
-            for k in iso.file_table:
-                if any(x in k.upper() for x in ("SLUS_", "SLES_", "SLPM_")):
-                    slus_key = k
-                elif "WA_MRG.MRG" in k.upper():
-                    wa_key = k
-
-            slus_key = slus_key or "SLUS_014.11"
-            exe_bytes = iso.extract_file(slus_key) if slus_key in iso.file_table else None
-            wa_bytes = iso.extract_file(wa_key) if wa_key and wa_key in iso.file_table else None
-
-            loaded = 0
-            if wa_bytes is not None:
-                loaded = self.starter_deck_db.import_from_mod(wa_bytes, exe_bytes)
-            elif exe_bytes is not None:
-                loaded = self.starter_deck_db.import_from_mod(exe_bytes)
+            loaded = starter_svc.import_from_disc(self.starter_deck_db, path)
 
             if loaded > 0:
                 self._refresh_starter_deck_table()
-                msg = f"¡Mazo inicial importado con éxito ({loaded} slots / 7 pools) de {os.path.basename(path)}!"
+                msg = starter_svc.imported_message(loaded, path)
                 self.status_var.set(msg)
                 self.log(msg)
             else:
