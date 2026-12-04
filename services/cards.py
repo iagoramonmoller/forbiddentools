@@ -239,3 +239,198 @@ def card_object(card_db, cid: int):
     if c:
         return c
     return Card(card_id=cid, name=CARD_NAMES.get(cid, msg("cards.fallback_name", cid=cid)))
+
+
+# ----------------------------------------------------------------------
+# Pantalla Cartas de la nueva interfaz: lista, ficha, guardado, ilustración y PNG (datos simples, sin widgets)
+# ----------------------------------------------------------------------
+NO_PASSWORD_VALUES = ("00000000", "fffffffe", "ffffffff")
+ART_EXTENSIONS = (".png", ".jpg", ".jpeg")
+ART_SIZE = (102, 96)
+FORM_FIELDS = ("name", "atk", "def", "cost", "password", "description")
+_STAT_FIELD = {"ATK": "atk", "DEF": "def"}
+
+
+def card_rows(card_db, query: str = "", type_id: Optional[int] = None) -> List[dict]:
+    """Filas de la lista (id, nombre, ATK/DEF, tipo, estrellas, coste, senha). Búsqueda por nombre o número."""
+    q = query.strip().lower()
+    rows: List[dict] = []
+    for cid in range(1, 723):
+        c = card_db.get(cid)
+        if not c:
+            continue
+        if q and q not in c.name.lower() and q not in str(c.card_id):
+            continue
+        if type_id is not None and c.type_id != type_id:
+            continue
+        pw = (c.password or "").lower()
+        rows.append({"id": cid, "name": c.name, "atk": c.atk, "def": c.def_, "type_id": c.type_id, "gs1": c.gs1,
+                     "gs2": c.gs2, "cost": c.star_cost, "password": "" if (not pw or pw in NO_PASSWORD_VALUES) else c.password})
+    return rows
+
+
+def card_form(card_db, cid: int) -> Optional[dict]:
+    """Valores del inspector (lo guardado en la sesión)."""
+    c = card_db.get(cid)
+    if not c:
+        return None
+    return {"id": cid, "name": c.name, "atk": c.atk, "def": c.def_, "type_id": c.type_id, "gs1": c.gs1, "gs2": c.gs2,
+            "cost": c.star_cost, "password": c.password, "description": c.description or ""}
+
+
+def _form_values(values: dict) -> CardFormValues:
+    return CardFormValues(name=str(values.get("name", "")), atk=str(values.get("atk", "")), def_=str(values.get("def", "")),
+                          cost=str(values.get("cost", "")), password=str(values.get("password", "")),
+                          description=str(values.get("description", "")))
+
+
+def _issue_field(issue: Issue) -> str:
+    code = issue.code
+    if code in ("card.stat_not_integer", "card.stat_range"):
+        return _STAT_FIELD.get(issue.params.get("label", ""), "atk")
+    for prefix, field_name in (("card.cost", "cost"), ("card.password", "password"), ("card.name", "name"), ("card.desc", "description")):
+        if code.startswith(prefix):
+            return field_name
+    return ""
+
+
+def form_issues(card_db, cid: int, values: dict) -> List[dict]:
+    """Errores de validación del formulario, cada uno con el campo al que pertenece y el texto ya traducido."""
+    card = card_db.get(cid)
+    return [{"field": _issue_field(i), "code": i.code, "text": i.text}
+            for i in card_form_problems(card_db, card, _form_values(values))]
+
+
+def form_counters(values: dict) -> dict:
+    """Contadores de letras de nombre y descripción: {letters, max, level}."""
+    n, d = text_counters(str(values.get("name", "")), str(values.get("description", "")))
+    return {"name": {"letters": n.letters, "max": n.maximum, "level": n.level},
+            "description": {"letters": d.letters, "max": d.maximum, "level": d.level}}
+
+
+def _scratch_save(card_db):
+    """Simula el guardado de textos sobre un SLUS en blanco (como CardDatabase.check_text_capacity) y devuelve (problemas, uso)."""
+    from core.cards import SLUS_NAMES_MAX_OFFSET, TOTAL_CARDS, WA_PASSWORDS_OFFSET
+    scratch_exe = bytearray(SLUS_NAMES_MAX_OFFSET + 0x1000)
+    scratch_wa = bytearray(WA_PASSWORDS_OFFSET + TOTAL_CARDS * 8)
+    saved = (getattr(card_db, "last_save_issues", []), getattr(card_db, "last_text_usage", {}))
+    try:
+        card_db.save_to_exe_and_wa(scratch_exe, scratch_wa)
+        return list(card_db.last_save_issues), dict(card_db.last_text_usage)
+    finally:
+        card_db.last_save_issues, card_db.last_text_usage = saved
+
+
+def text_capacity(card_db) -> dict:
+    """Espacio de textos del SLUS: {status ok|issues|error, needed, capacity, over, message}."""
+    try:
+        issues, usage = _scratch_save(card_db)
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "error", "needed": 0, "capacity": 0, "over": False, "message": msg("cards.textcap_error", exc=exc)}
+    needed, cap = usage.get("desc_needed", 0), usage.get("desc_capacity", 0)
+    cap_state = check_text_capacity(card_db)
+    return {"status": "issues" if issues else "ok", "needed": needed, "capacity": cap,
+            "over": bool(cap and needed > cap), "message": cap_state.message}
+
+
+_CARD_ATTRS = ("name", "atk", "def_", "gs1", "gs2", "password", "star_cost", "description")
+
+
+def save_card(card_db, cid: int, values: dict, gs1: int, gs2: int, force: bool = False) -> dict:
+    """Valida y guarda. status: ok | invalid (issues) | capacity (los textos ya no caben: no se guarda salvo force) | missing."""
+    card = card_db.get(cid)
+    if not card:
+        return {"status": "missing"}
+    issues = form_issues(card_db, cid, values)
+    if issues:
+        return {"status": "invalid", "issues": issues}
+    before = {a: getattr(card, a) for a in _CARD_ATTRS}
+    was_over = True if force else text_capacity(card_db)["over"]   # si ya estaba excedido no se vuelve a preguntar
+    names = list(GUARDIAN_STARS)
+    gs1_name = names[gs1] if 0 <= gs1 < len(names) else names[card.gs1]
+    gs2_name = names[gs2] if 0 <= gs2 < len(names) else names[card.gs2]
+    apply_card_form(card, _form_values(values), gs1_name, gs2_name)
+    cap = text_capacity(card_db)
+    if cap["over"] and not was_over:
+        for a, v in before.items():
+            setattr(card, a, v)
+        return {"status": "capacity", "needed": cap["needed"], "capacity": cap["capacity"]}
+    return {"status": "ok", "form": card_form(card_db, cid), "capacity": cap}
+
+
+def card_view(card_db, graphics_db, cid: int, values: Optional[dict] = None, with_art: bool = True) -> Optional[dict]:
+    """Datos para dibujar la carta: colores del marco, estrellas de nivel, Guardian Stars, textos y la ilustración (PNG base64)."""
+    import base64
+    import io
+    from core.card_renderer import GUARDIAN_STAR_DATA, calculate_level_stars, get_card_theme
+    base = card_db.get(cid)
+    if not base:
+        return None
+    from core.cards import Card
+
+    def num(raw, default):
+        raw = str(raw if raw is not None else "").strip().replace(",", "")
+        return int(raw) if raw.isdigit() else default
+    v = values or {}
+    card = Card(card_id=cid, name=(str(v.get("name", "")).strip() or base.name), atk=num(v.get("atk"), base.atk),
+                def_=num(v.get("def"), base.def_), type_id=base.type_id, gs1=base.gs1, gs2=base.gs2,
+                password=(str(v.get("password", "")).strip() or base.password), star_cost=num(v.get("cost"), base.star_cost),
+                description=str(v["description"]).strip() if "description" in v else (base.description or ""))
+    for key in ("gs1", "gs2"):
+        if isinstance(v.get(key), int) and 0 <= v[key] <= 10:
+            setattr(card, key, v[key])
+    theme = dict(get_card_theme(card.type_id))
+    art = None
+    custom = False
+    if graphics_db is not None:
+        custom = cid in getattr(graphics_db, "_custom_artworks", {})
+        if with_art:
+            img = graphics_db.get_card_art(cid)
+            if img is not None:
+                buf = io.BytesIO()
+                img.convert("RGB").save(buf, "PNG")
+                art = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    sym = lambda g: GUARDIAN_STAR_DATA.get(g, GUARDIAN_STAR_DATA[0])["sym"]  # noqa: E731
+    return {"id": cid, "name": card.name, "atk": card.atk, "def": card.def_, "type_id": card.type_id, "gs1": card.gs1,
+            "gs2": card.gs2, "gs1_sym": sym(card.gs1), "gs2_sym": sym(card.gs2), "level": calculate_level_stars(card),
+            "cost": card.star_cost, "password": card.password, "description": card.description, "theme": theme,
+            "art": art, "custom_art": custom}
+
+
+def set_art(graphics_db, cid: int, path: str) -> dict:
+    """Asigna una ilustración (PNG/JPG) a la carta; se reduce a 102×96. status: ok | unsupported_format | read_error."""
+    import os
+    name = os.path.basename(path)
+    if os.path.splitext(path)[1].lower() not in ART_EXTENSIONS:
+        return {"status": "unsupported_format", "file": name}
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im.load()
+            graphics_db.set_custom_art(cid, im.convert("RGB"))
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "read_error", "file": name, "error": str(exc)}
+    return {"status": "ok", "file": name}
+
+
+def clear_art(graphics_db, cid: int) -> None:
+    graphics_db.clear_custom_art(cid)
+
+
+def default_png_name(card_db, cid: int) -> str:
+    import re
+    c = card_db.get(cid)
+    return f"Card_{cid:03d}_{re.sub(r'[^A-Za-z0-9_.-]+', '_', c.name if c else '')}.png"
+
+
+def export_png(card_db, graphics_db, cid: int, out_path: str) -> dict:
+    """Exporta la carta guardada como PNG de 500×730. status: ok | missing | failed."""
+    from core.card_renderer import export_card_to_png
+    c = card_db.get(cid)
+    if not c:
+        return {"status": "missing"}
+    try:
+        ok = export_card_to_png(c, out_path, graphics_db=graphics_db)
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "failed", "error": str(exc)}
+    return {"status": "ok" if ok else "failed", "path": out_path}

@@ -408,3 +408,13 @@ def import_from_disc(db, path: str) -> int:
 def imported_message(loaded: int, path: str) -> str:
     import os
     return msg("starter.imported_message", loaded=loaded, basename=os.path.basename(path))
+
+
+def add_preview(db, cid: int, pool_index: int, weight: int) -> dict:
+    """Vista previa del diálogo «Añadir al mazo inicial»: suma del pool tras el cambio y si pasa de 2048 (se normalizará)."""
+    if not (0 <= pool_index < len(db.pools)):
+        return {"pool_total": 0, "over": False, "current": 0}
+    pool = db.pools[pool_index]
+    current = db.get_pool_weight(cid, pool_index)
+    total = pool.total_weight - current + max(0, int(weight))
+    return {"pool_total": total, "over": total > 2048, "current": current}

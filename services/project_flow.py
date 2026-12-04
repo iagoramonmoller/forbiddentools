@@ -12,6 +12,7 @@ import threading
 from typing import Any, Callable, Dict, List, Optional
 
 from core import project as P
+from services import restore as restore_svc
 from services import vanilla
 from services.i18n import t
 from services.session import SuiteSession
@@ -50,6 +51,7 @@ class ProjectFlow:
         self.mod_name = ""
         self.mod_version = ""
         self._van_state: Optional[Dict[str, Any]] = None
+        self.restore_snap: Optional[Dict[str, Any]] = None   # valores de la Vanilla recién cargada (para «Restaurar originales»)
         self._clean: Any = None
         self._pending: Optional[Dict[str, Any]] = None
         self._cancel = threading.Event()
@@ -113,6 +115,7 @@ class ProjectFlow:
             self.session.__dict__.update(nuevo.__dict__)
             self.signature = chk["encontrado"]
             self._van_state = self._state()
+            self.restore_snap = restore_svc.take_original(self.session)
             self.project_path = ""
             self._pending = None
             self.mark_clean()
@@ -261,9 +264,13 @@ def _clean_warnings(items: List[str]) -> List[str]:
 
 
 def file_types(kind: str):
-    """Etiquetas traducidas de los filtros de los selectores nativos: ``iso`` | ``project`` | ``any``."""
+    """Etiquetas traducidas de los filtros de los selectores nativos: ``iso`` | ``project`` | ``image`` | ``png`` | ``any``."""
     if kind == "iso":
         return (t("ui.files.disc_images"), t("ui.files.all"))
     if kind == "project":
         return (t("ui.files.project"), t("ui.files.all"))
+    if kind == "image":
+        return (t("ui.files.images"), t("ui.files.all"))
+    if kind == "png":
+        return (t("ui.files.png"), t("ui.files.all"))
     return (t("ui.files.all"),)
