@@ -8,7 +8,11 @@ import re
 import threading
 from typing import Any, Callable, Dict, List, Optional
 
+from services import cards as cards_svc
+from services import fusions as fusions_svc
 from services import i18n, prefs
+from services import restore as restore_svc
+from services import starter as starter_svc
 from services.project_flow import ProjectFlow, file_types
 from services.session import SuiteSession
 
@@ -22,6 +26,7 @@ class Api:
         self._window = None
         self._log: List[str] = []
         self._close_ok = False
+        self._restore_undo: Optional[Dict[str, Any]] = None
         self._busy = threading.Lock()
         p = prefs.load_prefs()
         self._language = p["language"]
@@ -154,6 +159,7 @@ class Api:
         """Valida la firma Vanilla y carga la base. Datos puros: ok, motivo, esperado, encontrado (+ cifras si ok)."""
         res = self._flow.load_original(path, progress=self._progress("load"), log_cb=self._log_line)
         if res.get("ok"):
+            self._restore_undo = None
             if prefs.load_prefs()["remember_session"]:
                 prefs.save_prefs(last_iso=path)
             self.emit("state", self.get_state())
@@ -226,6 +232,170 @@ class Api:
         def cb(prog, text):
             self.emit("progress", {"op": "generate", "value": round(float(prog) * 100, 1), "text": str(text)})
         return self._flow.generate_rom(out_path, progress_cb=cb)
+
+    # ------------------------------------------------------------------ cambios (aviso de «no guardado» al instante)
+    def _touch(self) -> None:
+        self.emit("dirty", self._flow.status())
+
+    # ------------------------------------------------------------------ pantalla Cartas
+    def cards_list(self, query: str = "", type_id: Optional[int] = None) -> Dict[str, Any]:
+        s = self._session
+        if type_id is not None and int(type_id) < 0:
+            type_id = None
+        rows = cards_svc.card_rows(s.card_db, query or "", None if type_id is None else int(type_id))
+        return {"rows": rows, "total": len(s.card_db.cards)}
+
+    def card_get(self, cid: int) -> Optional[Dict[str, Any]]:
+        s = self._session
+        form = cards_svc.card_form(s.card_db, int(cid))
+        if form is None:
+            return None
+        return {"form": form, "view": cards_svc.card_view(s.card_db, s.graphics_db, int(cid)),
+                "capacity": cards_svc.text_capacity(s.card_db), "counters": cards_svc.form_counters(form)}
+
+    def card_check(self, cid: int, values: Dict[str, Any]) -> Dict[str, Any]:
+        """Validación en vivo del formulario + datos para redibujar la carta (sin ilustración)."""
+        s = self._session
+        return {"issues": cards_svc.form_issues(s.card_db, int(cid), values), "counters": cards_svc.form_counters(values),
+                "view": cards_svc.card_view(s.card_db, s.graphics_db, int(cid), values, with_art=False)}
+
+    def card_save(self, cid: int, values: Dict[str, Any], gs1: int, gs2: int, force: bool = False) -> Dict[str, Any]:
+        s = self._session
+        res = cards_svc.save_card(s.card_db, int(cid), values, int(gs1), int(gs2), bool(force))
+        if res["status"] == "ok":
+            res["view"] = cards_svc.card_view(s.card_db, s.graphics_db, int(cid))
+            self._log_line(i18n.t("cards.save_card_changes_6", card_id=int(cid), name=res["form"]["name"],
+                                  atk=res["form"]["atk"], def_=res["form"]["def"]))
+            self._touch()
+        return res
+
+    def card_choose_art(self) -> Optional[str]:
+        return self._dialog("open", "image")
+
+    def card_set_art(self, cid: int, path: str) -> Dict[str, Any]:
+        s = self._session
+        res = cards_svc.set_art(s.graphics_db, int(cid), path)
+        if res["status"] == "ok":
+            res["view"] = cards_svc.card_view(s.card_db, s.graphics_db, int(cid))
+            self._touch()
+        return res
+
+    def card_clear_art(self, cid: int) -> Dict[str, Any]:
+        s = self._session
+        cards_svc.clear_art(s.graphics_db, int(cid))
+        self._touch()
+        return {"view": cards_svc.card_view(s.card_db, s.graphics_db, int(cid))}
+
+    def card_export_png(self, cid: int, path: str = "") -> Optional[Dict[str, Any]]:
+        """Exporta la carta guardada. Sin `path` abre el selector nativo (None si se cancela)."""
+        s = self._session
+        if not path:
+            path = self._dialog("save", "png", cards_svc.default_png_name(s.card_db, int(cid)))
+            if not path:
+                return None
+        res = cards_svc.export_png(s.card_db, s.graphics_db, int(cid), path)
+        if res["status"] == "ok":
+            self._log_line(i18n.t("cards.export_card_png_5", out_path=path))
+        return res
+
+    def card_names(self) -> List[Dict[str, Any]]:
+        """Id y nombre de las 722 cartas (selectores de los diálogos)."""
+        s = self._session
+        return [{"id": cid, "name": cards_svc.card_display_name(s.card_db, cid)} for cid in range(1, 723)]
+
+    def starter_add_defaults(self, cid: int) -> Dict[str, Any]:
+        s = self._session
+        info = starter_svc.prompt_info(s.starter_deck_db, s.card_db, int(cid), None)
+        return {"pool": info.pool_index, "pools": len(s.starter_deck_db.pools), "weight": info.default_weight,
+                "preview": starter_svc.add_preview(s.starter_deck_db, int(cid), info.pool_index, info.default_weight)}
+
+    def starter_add_preview(self, cid: int, pool: int, weight: int) -> Dict[str, Any]:
+        return starter_svc.add_preview(self._session.starter_deck_db, int(cid), int(pool), int(weight))
+
+    def starter_add_card(self, cid: int, pool: int, weight: Any) -> Dict[str, Any]:
+        s = self._session
+        res = starter_svc.prompt_confirm(s.starter_deck_db, s.card_db, int(cid), int(pool), str(weight))
+        if res.ok:
+            self._log_line(res.message)
+            self._touch()
+        return {"ok": res.ok, "error": res.error.text if res.error else "", "message": res.message}
+
+    # ------------------------------------------------------------------ restaurar originales (cartas / fusiones)
+    def restore_info(self, scope: str) -> Dict[str, Any]:
+        snap = self._flow.restore_snap
+        return {"available": snap is not None, "size": restore_svc.scope_size(snap, scope), "can_undo": self._restore_undo is not None}
+
+    def restore_run(self, scope: str, selection: Optional[List[Any]] = None) -> Dict[str, Any]:
+        """Restaura el alcance completo o solo `selection` (ids de carta / pares [a, b])."""
+        snap = self._flow.restore_snap
+        if snap is None or scope not in restore_svc.SCOPES:
+            return {"ok": False, "motivo": "no_original"}
+        kw = {}
+        if selection:
+            if scope == "cards":
+                kw["ids"] = [int(i) for i in selection]
+            else:
+                kw["pairs"] = [(int(a), int(b)) for a, b in selection]
+        res = restore_svc.restore(self._session, snap, scope, **kw)
+        self._restore_undo = res.pop("undo")
+        self._log_line(restore_svc.log_line(scope, res["changed"], res["examined"]))
+        self._touch()
+        res["can_undo"] = True
+        return res
+
+    def restore_undo(self) -> Dict[str, Any]:
+        if self._restore_undo is None:
+            return {"ok": False, "motivo": "nothing_to_undo"}
+        scope = self._restore_undo["scope"]
+        restore_svc.undo(self._session, self._restore_undo)
+        self._restore_undo = None
+        self._touch()
+        return {"ok": True, "scope": scope, "can_undo": False}
+
+    # ------------------------------------------------------------------ pantalla Fusiones
+    def fusions_pairs(self, query: str = "", offset: int = 0, limit: int = 200) -> Dict[str, Any]:
+        s = self._session
+        return fusions_svc.list_pairs(s.fusion_db, s.card_db, query or "", int(offset), int(limit))
+
+    def fusion_pair_info(self, a: int, b: int) -> Dict[str, Any]:
+        s = self._session
+        return fusions_svc.pair_info(s.fusion_db, s.card_db, int(a), int(b))
+
+    def fusion_create(self, a: int, b: int, result: int) -> Dict[str, Any]:
+        s = self._session
+        res = fusions_svc.create_fusion(s.fusion_db, s.card_db, str(a), str(b), str(result))
+        if res.ok:
+            self._log_line(res.status_message)
+            self._touch()
+        return {"ok": res.ok, "error": res.error.text if res.error else "", "message": res.status_message}
+
+    def fusion_change_result(self, pairs: List[Any], result: int) -> Dict[str, Any]:
+        s = self._session
+        res = fusions_svc.change_results(s.fusion_db, s.card_db, [(int(a), int(b)) for a, b in pairs], str(result))
+        if res["ok"]:
+            self._log_line(res["status_message"])
+            self._touch()
+        return res
+
+    def fusion_delete(self, pairs: List[Any]) -> Dict[str, Any]:
+        s = self._session
+        res = fusions_svc.delete_pairs(s.fusion_db, s.card_db, [(int(a), int(b)) for a, b in pairs])
+        self._log_line(res["status_message"])
+        self._touch()
+        return res
+
+    def fusion_results(self, query: str = "", sort: str = "count", only_phantoms: bool = False) -> List[Dict[str, Any]]:
+        s = self._session
+        return fusions_svc.result_index(s.fusion_db, s.card_db, query or "", sort, bool(only_phantoms))
+
+    def fusion_result_detail(self, result_id: int, query: str = "") -> Dict[str, Any]:
+        s = self._session
+        return fusions_svc.pairs_for_result(s.fusion_db, s.card_db, int(result_id), query or "")
+
+    def card_view(self, cid: int) -> Optional[Dict[str, Any]]:
+        """Carta dibujable (con ilustración): la usa la vista previa de la fusión."""
+        s = self._session
+        return cards_svc.card_view(s.card_db, s.graphics_db, int(cid))
 
     # ------------------------------------------------------------------ cierre de la ventana
     def request_close(self) -> bool:
