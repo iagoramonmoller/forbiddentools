@@ -1037,9 +1037,21 @@ class ROMSuiteGUI(tk.Tk):
 
         def task():
             try:
-                res = self.session.import_mod(path)
-                f_count, drop_count, s_count = res.fusion_count, res.drop_count, res.starter_count
-                mod_atan_ok, mod_atan_bad = res.atan_ok, res.atan_bad_bytes
+                mod_disc = PS1DiscImage(path)
+                mod_slus_key = None
+                mod_wa_key = None
+                for k in mod_disc.file_table:
+                    if "SLUS_" in k.upper() or "SLES_" in k.upper() or "SLPM_" in k.upper():
+                        mod_slus_key = k
+                    elif "WA_MRG.MRG" in k.upper():
+                        mod_wa_key = k
+
+                if not mod_slus_key or not mod_wa_key:
+                    raise ValueError("No se encontraron SLUS o WA_MRG.MRG en el mod.")
+
+                mod_exe = mod_disc.extract_file(mod_slus_key)
+                mod_wa  = mod_disc.extract_file(mod_wa_key)
+                deck_pools = self.drop_db.import_deck_from_mod(mod_wa, mod_exe)
 
                 def on_done():
                     self.progress_bar.stop()
@@ -5572,38 +5584,9 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
         def task():
             try:
-                mod_disc = PS1DiscImage(path)
-                slus_key = None
-                wa_key = None
-                for k in mod_disc.file_table:
-                    if "SLUS_" in k.upper() or "SLES_" in k.upper() or "SLPM_" in k.upper():
-                        slus_key = k
-                    elif "WA_MRG.MRG" in k.upper():
-                        wa_key = k
-                slus_key = slus_key or "SLUS_014.11"
-                wa_key = wa_key or "DATA/WA_MRG.MRG"
-
-                mod_exe = mod_disc.extract_file(slus_key)
-                mod_wa = mod_disc.extract_file(wa_key)
-                mod_atan_ok = atan_table_is_vanilla(mod_exe)
-                mod_atan_bad = 0 if mod_atan_ok else atan_table_diff_bytes(mod_exe)
-
-                # 1. Import Cards
-                self.card_db.import_cards_from_mod(mod_exe, mod_wa)
-
-                # 2. Import Fusions
-                f_count = self.fusion_db.import_from_mod_wa(mod_wa)
-
-                # 4. Import Drops (39 duelists, all 4 rank pools)
-                drop_count = self.drop_db.import_from_mod(mod_wa, mod_exe)
-
-                # 5. Import Starter Deck (Authentic 7 Pools from WA_MRG + SLUS)
-                s_count = self.starter_deck_db.import_from_mod(mod_wa, mod_exe)
-
-                # 6. Import Graphics directly from WA_MRG
-                self.graphics_db.set_wa_data(mod_wa)
-
-                self.imported_mod_path = path
+                res = self.session.import_mod(path)
+                f_count, drop_count, s_count = res.fusion_count, res.drop_count, res.starter_count
+                mod_atan_ok, mod_atan_bad = res.atan_ok, res.atan_bad_bytes
 
                 def on_done():
                     self.progress_bar.stop()
