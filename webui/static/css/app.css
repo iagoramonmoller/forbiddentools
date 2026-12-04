@@ -1,16 +1,9 @@
-/* Inter (OFL, ver fonts/OFL.txt) va empaquetada en fonts/ (sin CDN); si no carga, tokens.css cae a Segoe UI/sistema. */
-@font-face {
-  font-family: "Inter";
-  src: url("../fonts/Inter-Variable.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
-
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
   font-family: var(--font);
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text);
   background: var(--bg);
   display: flex;
@@ -65,27 +58,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .iso-status.pending { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
 .iso-path { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .spacer { flex: 1; }
-.btn {
-  background: var(--accent); color: #fff; border: 0; border-radius: 8px;
-  padding: 7px 14px; font-size: 13px; font-weight: 600;
-}
-.btn:hover { background: var(--accent-hover); }
-.btn.secondary { background: var(--card); color: var(--text); border: 1px solid var(--border-control); }
-.btn.secondary:hover { background: var(--soft); }
 .screen { flex: 1; overflow: auto; padding: 28px 32px; }
 .screen h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; }
 .screen .subtitle { margin: 0 0 22px; color: var(--text-2); }
-.card {
-  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-  padding: 18px 20px; max-width: 720px;
-}
-.card + .card { margin-top: 16px; }
-.card h2 { margin: 0 0 12px; font-size: 14px; }
 .placeholder { border: 1px dashed var(--border-control); background: var(--placeholder); color: var(--text-2); border-radius: 12px; padding: 36px; max-width: 720px; text-align: center; }
 .kv { display: grid; grid-template-columns: 220px 1fr; row-gap: 8px; margin: 0; }
 .kv dt { color: var(--text-2); }
 .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
-.tag { display: inline-block; background: var(--tag-bg); color: var(--tag-text); border-radius: 6px; padding: 2px 8px; font-size: 12px; }
 .pref-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
 .pref-row + .pref-row { border-top: 1px solid var(--border-soft); }
 .seg.light { background: var(--soft); border: 1px solid var(--border); min-width: 180px; }

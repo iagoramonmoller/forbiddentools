@@ -1,5 +1,14 @@
+/* Inter (OFL, ver fonts/OFL.txt) va empaquetada en fonts/ (sin CDN); si no carga, tokens.css cae a Segoe UI/sistema. */
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/Inter-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 /* Tokens de diseño (Figma). Claro por defecto; [data-theme="dark"] en <html> para el oscuro. */
-:root {
+:root,
+.theme-scope[data-theme="light"] {
   --bg: #f2ede4;
   --card: #fffdf9;
   --table-head: #f7f0e6;
@@ -29,10 +38,19 @@
   --side-bg: #231e1b;
   --side-text: #d3c3ae;
   --side-active: #694a2f;
+  color-scheme: light;
+  --radius-btn: 7px;
+  --radius-card: 12px;
+  --radius-dialog: 14px;
+  --control-h: 34px;
+  --shadow-dialog: 0 18px 48px rgba(20, 12, 6, .38);
+  --shadow-toast: 0 8px 24px rgba(20, 12, 6, .28);
   --font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+.theme-scope[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #1c1714;
   --card: #2a2420;
   --table-head: #342b24;

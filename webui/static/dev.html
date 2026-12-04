@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <title>Componentes (página interna)</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/components.css">
+  <style>
+    body { margin: 0; font-family: var(--font); font-size: 13px; font-weight: 500; background: #888; }
+    .themes { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); min-height: 100vh; }
+    .panel { background: var(--bg); color: var(--text); padding: 24px 28px 60px; display: grid; gap: 22px; align-content: start; }
+    .panel h1 { margin: 0; font-size: 18px; }
+    .panel h3 { margin: 0 0 8px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .grid2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; }
+    .stack { display: grid; gap: 10px; }
+    .lbl { font-size: 11px; color: var(--text-2); width: 70px; }
+    .modal.static { width: 100%; }
+  </style>
+</head>
+<body>
+  <div class="themes" id="themes"></div>
+  <script src="js/components.js"></script>
+  <script src="js/dev.js"></script>
+</body>
+</html>

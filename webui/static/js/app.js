@@ -44,26 +44,6 @@ function t(key, params) {
   if (params) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in params ? params[k] : m));
   return s;
 }
-function el(tag, attrs, ...kids) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (k === "class") e.className = v;
-    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
-    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
-  }
-  for (const c of kids) e.append(c && c.nodeType ? c : document.createTextNode(c ?? ""));
-  return e;
-}
-function svg(path, cls) {
-  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none");
-  s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.8");
-  s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
-  s.setAttribute("class", cls); s.setAttribute("aria-hidden", "true");
-  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  p.setAttribute("d", path); s.appendChild(p);
-  return s;
-}
 const api = () => window.pywebview.api;
 
 function isOpen(m) {
