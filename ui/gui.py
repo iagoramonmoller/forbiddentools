@@ -30,6 +30,8 @@ from core.validation import (collect_export_errors, format_issues, ExportIssue, 
 from core.builder import DiscRecompiler
 from services.session import SuiteSession
 from services import cards as cards_svc
+from services import fusions as fusions_svc
+from services import opponents as opp_svc
 from ui.title_tab import TitleScreenTab
 from ui.project_actions import ProjectActions
 from core.changelog import take_snapshot, snapshot_from_iso, render_pre_changelog
@@ -399,10 +401,7 @@ class ROMSuiteGUI(tk.Tk):
 
     def get_card_display_name(self, cid: int) -> str:
         """Returns the actual card name prioritizing loaded in-memory card stats."""
-        c = self.card_db.get(cid)
-        if c and c.name:
-            return c.name
-        return CARD_NAMES.get(cid, f"Carta #{cid:03d}")
+        return cards_svc.card_display_name(self.card_db, cid)
 
     def get_card_object(self, cid: int) -> Card:
         """Returns the full Card object if loaded, or a valid populated fallback."""
@@ -1013,11 +1012,9 @@ class ROMSuiteGUI(tk.Tk):
         self.opp_name_var.set(deck.name)
 
         # Previsualiza la carta de mayor peso del pool Deck del duelista
-        dd = self.drop_db.get_duelist(did)
-        if dd is not None:
-            top = dd.get_active_drops(DECK_POOL_NAME)
-            if top and hasattr(self, 'opp_card_renderer'):
-                self.opp_card_renderer.render(self.get_card_object(top[0][0]), width=185, height=270)
+        top_cid = opp_svc.top_deck_card(self.drop_db, did)
+        if top_cid is not None and hasattr(self, 'opp_card_renderer'):
+            self.opp_card_renderer.render(self.get_card_object(top_cid), width=185, height=270)
 
         self._refresh_opponent_pool_view()
         self._refresh_opponent_fusions_view()
@@ -1037,21 +1034,7 @@ class ROMSuiteGUI(tk.Tk):
 
         def task():
             try:
-                mod_disc = PS1DiscImage(path)
-                mod_slus_key = None
-                mod_wa_key = None
-                for k in mod_disc.file_table:
-                    if "SLUS_" in k.upper() or "SLES_" in k.upper() or "SLPM_" in k.upper():
-                        mod_slus_key = k
-                    elif "WA_MRG.MRG" in k.upper():
-                        mod_wa_key = k
-
-                if not mod_slus_key or not mod_wa_key:
-                    raise ValueError("No se encontraron SLUS o WA_MRG.MRG en el mod.")
-
-                mod_exe = mod_disc.extract_file(mod_slus_key)
-                mod_wa  = mod_disc.extract_file(mod_wa_key)
-                deck_pools = self.drop_db.import_deck_from_mod(mod_wa, mod_exe)
+                deck_pools = opp_svc.import_decks_from_mod(self.drop_db, path)
 
                 def on_done():
                     self.progress_bar.stop()
@@ -1080,37 +1063,17 @@ class ROMSuiteGUI(tk.Tk):
             return
 
         did = self.active_deck.duelist_id
-        duelist_drops = self.drop_db.get_duelist(did)
-        if not duelist_drops:
+        view = opp_svc.pool_view(self.drop_db, did, self.opp_pool_search_var.get())
+        if view is None:
             return
-
-        query = self.opp_pool_search_var.get().strip().lower()
 
         for item in self.opp_pool_tree.get_children():
             self.opp_pool_tree.delete(item)
 
-        active_cards = duelist_drops.get_active_drops(DECK_POOL_NAME)
-        pool_sum = duelist_drops.get_pool_sum(DECK_POOL_NAME)
-        self.opp_pool_sum_var.set(f"Suma: {pool_sum} / {POOL_TARGET_SUM}")
-
-        for cid, name, weight, pct in active_cards:
-            if query and (query not in name.lower() and query not in str(cid)):
-                continue
-            self.opp_pool_tree.insert(
-                "", tk.END,
-                iid=str(cid),
-                values=(
-                    f"#{cid:03d}",
-                    name,
-                    f"{weight} / {POOL_TARGET_SUM}",
-                    f"{pct:.2f} %"
-                )
-            )
-
-        note = f"{len(active_cards)} cartas distintas en el pool Deck de {duelist_drops.name}."
-        if not getattr(self.drop_db, "layout_verified", True):
-            note += "  ⚠ Layout no verificado (ver registro)."
-        self.opp_pool_note_var.set(note)
+        self.opp_pool_sum_var.set(view.sum_text)
+        for row in view.rows:
+            self.opp_pool_tree.insert("", tk.END, iid=str(row.card_id), values=row.values())
+        self.opp_pool_note_var.set(view.note)
 
     def _on_opp_pool_card_selected(self, _event=None):
         sel = self.opp_pool_tree.selection()
@@ -1133,13 +1096,9 @@ class ROMSuiteGUI(tk.Tk):
             messagebox.showinfo("Atención", "Selecciona un oponente primero.")
             return None, None
         duelist = self.drop_db.get_duelist(self.active_deck.duelist_id)
-        try:
-            cid = int(self.deck_pool_card_var.get().strip())
-        except ValueError:
-            messagebox.showerror("Error", "El ID de carta debe ser un número entre 1 y 722.")
-            return None, None
-        if not (1 <= cid <= 722):
-            messagebox.showerror("Error", "El ID de carta debe estar entre 1 y 722.")
+        cid, err = opp_svc.parse_pool_card_id(self.deck_pool_card_var.get())
+        if err:
+            messagebox.showerror("Error", err.text)
             return None, None
         return duelist, cid
 
@@ -1147,42 +1106,38 @@ class ROMSuiteGUI(tk.Tk):
         duelist, cid = self._deck_pool_edit_target()
         if duelist is None:
             return
-        try:
-            w = max(0, min(POOL_TARGET_SUM, int(self.deck_pool_weight_var.get().strip())))
-        except ValueError:
-            messagebox.showerror("Error", f"El peso debe ser un entero entre 0 y {POOL_TARGET_SUM}.")
+        res = opp_svc.set_pool_weight(duelist, cid, self.deck_pool_weight_var.get())
+        if not res.ok:
+            messagebox.showerror("Error", res.error.text)
             return
-        duelist.set_card_weight(DECK_POOL_NAME, cid, w)
         self._refresh_opponent_pool_view()
         self._refresh_opponent_fusions_view()
-        msg = f"Deck de {duelist.name}: #{cid:03d} {get_card_name(cid)} = {w}/2048 (suma {duelist.get_pool_sum(DECK_POOL_NAME)})."
-        self.status_var.set(msg)
-        self.log(msg)
+        self.status_var.set(res.message)
+        self.log(res.message)
 
     def _on_deck_pool_remove(self):
         duelist, cid = self._deck_pool_edit_target()
         if duelist is None:
             return
-        duelist.set_card_weight(DECK_POOL_NAME, cid, 0)
+        res = opp_svc.remove_from_pool(duelist, cid)
         self.deck_pool_weight_var.set("0")
         self._refresh_opponent_pool_view()
         self._refresh_opponent_fusions_view()
-        msg = f"Deck de {duelist.name}: #{cid:03d} {get_card_name(cid)} quitada (suma {duelist.get_pool_sum(DECK_POOL_NAME)})."
-        self.status_var.set(msg)
-        self.log(msg)
+        self.status_var.set(res.message)
+        self.log(res.message)
 
     def _on_deck_pool_normalize(self):
         if not self.active_deck:
             messagebox.showinfo("Atención", "Selecciona un oponente primero.")
             return
         duelist = self.drop_db.get_duelist(self.active_deck.duelist_id)
-        if duelist.normalize_pool(DECK_POOL_NAME):
+        res = opp_svc.normalize_pool(duelist)
+        if res.ok:
             self._refresh_opponent_pool_view()
-            msg = f"Deck de {duelist.name} normalizado: suma exactamente 2048."
-            self.status_var.set(msg)
-            self.log(msg)
+            self.status_var.set(res.message)
+            self.log(res.message)
         else:
-            messagebox.showwarning("Advertencia", "No se pudo normalizar: el pool Deck está vacío.")
+            messagebox.showwarning("Advertencia", res.error.text)
 
     def _refresh_opponent_fusions_view(self):
         """Populates Subtab 3 with key fusions this opponent can perform."""
@@ -1192,67 +1147,18 @@ class ROMSuiteGUI(tk.Tk):
         for item in self.opp_fusions_tree.get_children():
             self.opp_fusions_tree.delete(item)
 
-        # El mazo real es el pool Deck. Los drops (SA-POW/BCD/SA-TEC) no influyen.
-        duelist_drops = self.drop_db.get_duelist(self.active_deck.duelist_id)
-        deck_cids = set()
-        if duelist_drops:
-            deck_cids = {cid for cid, _, _, _ in duelist_drops.get_active_drops(DECK_POOL_NAME)}
-        pool_cids = set(deck_cids)
-
         filter_mode = getattr(self, 'opp_fus_filter_mode_var', None)
         mode_val = filter_mode.get() if filter_mode else "Ambos materiales en Mazo (Invocables)"
         search_query = getattr(self, 'opp_fus_search_var', None)
         query = search_query.get().strip().lower() if search_query else ""
 
-        found_fusions = []
-        for (ca, cb), cc in self.fusion_db.fusions.items():
-            if mode_val.startswith("Ambos"):
-                if ca not in deck_cids or cb not in deck_cids:
-                    continue
-            elif mode_val.startswith("Monstruos Fuertes"):
-                if ca not in pool_cids and cb not in pool_cids:
-                    continue
-                res_card = self.card_db.get(cc)
-                if not res_card or res_card.atk < 1800:
-                    continue
-            else:
-                if ca not in pool_cids and cb not in pool_cids:
-                    continue
-
-            res_card = self.card_db.get(cc)
-            atk = res_card.atk if res_card else 0
-            found_fusions.append((ca, cb, cc, atk))
-
-        found_fusions.sort(key=lambda x: x[3], reverse=True)
-
-        count = 0
-        for idx, (ca, cb, cc, atk) in enumerate(found_fusions):
-            name_a = self.get_card_display_name(ca)
-            name_b = self.get_card_display_name(cb)
-            name_c = self.get_card_display_name(cc)
-            if query:
-                q_match = (
-                    query in name_a.lower() or query in name_b.lower() or query in name_c.lower() or
-                    query in str(ca) or query in str(cb) or query in str(cc)
-                )
-                if not q_match:
-                    continue
-            count += 1
-            if count <= 250:
-                self.opp_fusions_tree.insert(
-                    "", tk.END,
-                    iid=str(idx),
-                    values=(
-                        f"#{ca:03d} {name_a}",
-                        f"#{cb:03d} {name_b}",
-                        "➔",
-                        f"#{cc:03d} {name_c}",
-                        f"{atk}"
-                    )
-                )
+        view = opp_svc.cpu_fusions(self.fusion_db, self.card_db, self.drop_db,
+                                   self.active_deck.duelist_id, mode_val, query)
+        for row in view.rows:
+            self.opp_fusions_tree.insert("", tk.END, iid=str(row.iid), values=row.values())
 
         if hasattr(self, 'opp_fus_count_var'):
-            self.opp_fus_count_var.set(f"{count} fusiones ({min(count, 250)} mostradas)")
+            self.opp_fus_count_var.set(view.count_text)
 
     def _on_opp_fusion_selected(self, _event=None):
         sel = self.opp_fusions_tree.selection()
@@ -5238,19 +5144,8 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         for item in self.fusions_tree.get_children():
             self.fusions_tree.delete(item)
 
-        items_to_add = []
-        count = 0
-        for (a, b), r in self.fusion_db.fusions.items():
-            if count > 2000:
-                break  # Populate initial 2000 for rapid display
-            name_a = self.get_card_display_name(a)
-            name_b = self.get_card_display_name(b)
-            name_r = self.get_card_display_name(r)
-            items_to_add.append((f"#{a:03d} {name_a}", f"#{b:03d} {name_b}", "➔", f"#{r:03d} {name_r}"))
-            count += 1
-
-        for it in items_to_add:
-            self.fusions_tree.insert("", tk.END, values=it)
+        for row in fusions_svc.initial_rows(self.fusion_db, self.card_db):
+            self.fusions_tree.insert("", tk.END, values=row.values())
 
         first_items = self.fusions_tree.get_children()
         if first_items:
@@ -5262,20 +5157,8 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         for item in self.fusions_tree.get_children():
             self.fusions_tree.delete(item)
 
-        matched = 0
-        for (a, b), r in self.fusion_db.fusions.items():
-            name_a = self.get_card_display_name(a)
-            name_b = self.get_card_display_name(b)
-            name_r = self.get_card_display_name(r)
-
-            full_line = f"{name_a} {name_b} {name_r} {a} {b} {r}".lower()
-            if query and query not in full_line:
-                continue
-
-            self.fusions_tree.insert("", tk.END, values=(f"#{a:03d} {name_a}", f"#{b:03d} {name_b}", "➔", f"#{r:03d} {name_r}"))
-            matched += 1
-            if matched >= 500:
-                break
+        for row in fusions_svc.filter_rows(self.fusion_db, self.card_db, query):
+            self.fusions_tree.insert("", tk.END, values=row.values())
 
         first_items = self.fusions_tree.get_children()
         if first_items:
@@ -5323,29 +5206,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 self.fusion_card_renderer.render(card, width=185, height=270)
 
     def _resolve_card_input(self, text: str) -> Optional[int]:
-        txt = text.strip()
-        if not txt:
-            return None
-        if txt.isdigit():
-            val = int(txt)
-            if 1 <= val <= 722:
-                return val
-        if txt.startswith("#"):
-            parts = txt[1:].split()
-            if parts and parts[0].isdigit():
-                val = int(parts[0])
-                if 1 <= val <= 722:
-                    return val
-        txt_lower = txt.lower()
-        for cid in range(1, 723):
-            cname = self.get_card_display_name(cid).lower()
-            if txt_lower == cname:
-                return cid
-        for cid in range(1, 723):
-            cname = self.get_card_display_name(cid).lower()
-            if txt_lower in cname:
-                return cid
-        return None
+        return cards_svc.resolve_card_input(self.card_db, text)
 
     def _on_add_fusion_dialog(self):
         """Modal dialog to add a new fusion recipe."""
@@ -5395,40 +5256,21 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         ent_res.bind("<KeyRelease>", lambda e: update_label(var_res, lbl_res))
 
         def do_add():
-            cid_a = self._resolve_card_input(var_a.get())
-            cid_b = self._resolve_card_input(var_b.get())
-            cid_res = self._resolve_card_input(var_res.get())
-
-            if not cid_a:
-                messagebox.showerror("Error", "Material A no es una carta válida.", parent=dlg)
-                return
-            if not cid_b:
-                messagebox.showerror("Error", "Material B no es una carta válida.", parent=dlg)
-                return
-            if not cid_res:
-                messagebox.showerror("Error", "Carta Resultado no es una carta válida.", parent=dlg)
+            ch = fusions_svc.create_fusion(self.fusion_db, self.card_db, var_a.get(), var_b.get(), var_res.get())
+            if not ch.ok:
+                messagebox.showerror("Error", ch.error.text, parent=dlg)
                 return
 
-            ok = self.fusion_db.add_fusion(cid_a, cid_b, cid_res)
-            if ok:
-                name_a = self.get_card_display_name(cid_a)
-                name_b = self.get_card_display_name(cid_b)
-                name_res = self.get_card_display_name(cid_res)
+            item_id = self.fusions_tree.insert("", 0, values=ch.row.values())
+            self.fusions_tree.selection_set(item_id)
+            self.fusions_tree.see(item_id)
+            self._on_fusion_selected()
 
-                val_tuple = (f"#{cid_a:03d} {name_a}", f"#{cid_b:03d} {name_b}", "➔", f"#{cid_res:03d} {name_res}")
-                item_id = self.fusions_tree.insert("", 0, values=val_tuple)
-                self.fusions_tree.selection_set(item_id)
-                self.fusions_tree.see(item_id)
-                self._on_fusion_selected()
-
-                self.fusions_count_var.set(f"Fusiones: {len(self.fusion_db.fusions):,}")
-                msg = f"Fusión agregada: #{cid_a:03d} + #{cid_b:03d} ➔ #{cid_res:03d} ({name_res})"
-                self.status_var.set(msg)
-                self.log(msg)
-                dlg.destroy()
-                messagebox.showinfo("Fusión Creada", f"¡Receta creada con éxito!\n\n{name_a} + {name_b} ➔ {name_res}\n\nSe sincronizará en las 7 arenas al compilar.")
-            else:
-                messagebox.showerror("Error", "No se pudo agregar la fusión al archivo de datos.", parent=dlg)
+            self.fusions_count_var.set(f"Fusiones: {len(self.fusion_db.fusions):,}")
+            self.status_var.set(ch.status_message)
+            self.log(ch.status_message)
+            dlg.destroy()
+            messagebox.showinfo("Fusión Creada", ch.dialog_text)
 
         btn_bar = ttk.Frame(dlg)
         btn_bar.pack(fill=tk.X, padx=20, pady=16)
@@ -5493,28 +5335,19 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         ent_res.bind("<KeyRelease>", update_res)
 
         def do_save():
-            new_cid = self._resolve_card_input(var_res.get())
-            if not new_cid:
-                messagebox.showerror("Error", "Carta de resultado no válida.", parent=dlg)
+            ch = fusions_svc.change_result(self.fusion_db, self.card_db, cid_a, cid_b, var_res.get())
+            if not ch.ok:
+                messagebox.showerror("Error", ch.error.text, parent=dlg)
                 return
 
-            self.fusion_db.modify_fusion(cid_a, cid_b, new_cid)
-            new_name = self.get_card_display_name(new_cid)
-
-            self.fusions_tree.item(sel[0], values=(
-                f"#{cid_a:03d} {name_a}",
-                f"#{cid_b:03d} {name_b}",
-                "➔",
-                f"#{new_cid:03d} {new_name}"
-            ))
-            self._active_fusion_triple = (cid_a, cid_b, new_cid)
+            self.fusions_tree.item(sel[0], values=ch.row.values())
+            self._active_fusion_triple = (cid_a, cid_b, ch.row.result)
             self._render_active_fusion_card()
 
-            msg = f"Fusión modificada: #{cid_a:03d} + #{cid_b:03d} ➔ #{new_cid:03d} ({new_name})"
-            self.status_var.set(msg)
-            self.log(msg)
+            self.status_var.set(ch.status_message)
+            self.log(ch.status_message)
             dlg.destroy()
-            messagebox.showinfo("Fusión Actualizada", f"¡Resultado actualizado con éxito!\n\n{name_a} + {name_b} ➔ {new_name}")
+            messagebox.showinfo("Fusión Actualizada", ch.dialog_text)
 
         btn_bar = ttk.Frame(dlg)
         btn_bar.pack(fill=tk.X, padx=20, pady=16)
@@ -5541,22 +5374,16 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         except (ValueError, IndexError):
             return
 
-        confirm = messagebox.askyesno(
-            "Confirmar Eliminación",
-            f"¿Estás seguro de que deseas eliminar la receta de fusión:\n\n"
-            f"#{cid_a:03d} {name_a}  +  #{cid_b:03d} {name_b}?\n\n"
-            f"Esta receta dejará de funcionar en las 7 arenas del juego."
-        )
+        confirm = messagebox.askyesno("Confirmar Eliminación", fusions_svc.delete_confirm_text(self.card_db, cid_a, cid_b))
         if not confirm:
             return
 
-        ok = self.fusion_db.delete_fusion(cid_a, cid_b)
-        if ok:
+        ch = fusions_svc.delete_fusion(self.fusion_db, self.card_db, cid_a, cid_b)
+        if ch.ok:
             self.fusions_tree.delete(sel[0])
             self.fusions_count_var.set(f"Fusiones: {len(self.fusion_db.fusions):,}")
-            msg = f"Fusión eliminada: #{cid_a:03d} {name_a} + #{cid_b:03d} {name_b}"
-            self.status_var.set(msg)
-            self.log(msg)
+            self.status_var.set(ch.status_message)
+            self.log(ch.status_message)
             first_items = self.fusions_tree.get_children()
             if first_items:
                 self.fusions_tree.selection_set(first_items[0])
