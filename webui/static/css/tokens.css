@@ -1,0 +1,61 @@
+/* Tokens de diseño (Figma). Claro por defecto; [data-theme="dark"] en <html> para el oscuro. */
+:root {
+  --bg: #f2ede4;
+  --card: #fffdf9;
+  --table-head: #f7f0e6;
+  --soft: #f6ede0;
+  --placeholder: #eadbc2;
+  --beige: #f3e6d1;
+  --selected: #f6e4bf;
+  --border: #e3d7c6;
+  --border-soft: #efe6d8;
+  --border-control: #cdbda5;
+  --text: #2e231d;
+  --text-2: #625549;
+  --accent: #942d34;
+  --accent-hover: #7f242a;
+  --focus: #b78c56;
+  --tag-bg: #f4e4c3;
+  --tag-text: #795020;
+  --ok-bg: #eef3e6;
+  --ok-text: #3d5a22;
+  --warn-bg: #fbefe7;
+  --warn-border: #e8c4b8;
+  --warn-text: #b4691f;
+  --error: #b3261e;
+  --disabled-bg: #e9e1d6;
+  --disabled-text: #a5988a;
+  /* La barra lateral conserva los mismos colores oscuros en los dos temas */
+  --side-bg: #231e1b;
+  --side-text: #d3c3ae;
+  --side-active: #694a2f;
+  --font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+
+:root[data-theme="dark"] {
+  --bg: #1c1714;
+  --card: #2a2420;
+  --table-head: #342b24;
+  --soft: #312821;
+  --placeholder: #3a3028;
+  --beige: #3a2f25;
+  --selected: #4a3b22;
+  --border: #433830;
+  --border-soft: #382f28;
+  --border-control: #5a4d42;
+  --text: #f3e9dc;
+  --text-2: #b9aa98;
+  --accent: #c0474f;
+  --accent-hover: #d4565e;
+  --focus: #e8c98a;
+  --tag-bg: #4a3b22;
+  --tag-text: #e8c98a;
+  --ok-bg: #27331e;
+  --ok-text: #a9cf84;
+  --warn-bg: #3a2420;
+  --warn-border: #6b3d33;
+  --warn-text: #f2c36b;
+  --error: #f08a8a;
+  --disabled-bg: #3a322b;
+  --disabled-text: #7d7062;
+}
