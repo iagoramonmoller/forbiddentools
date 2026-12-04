@@ -6,3 +6,6 @@ Pillow>=10.0.0
 
 # Testing framework (optional for runtime, required for test suite)
 pytest>=8.0.0
+
+# Nueva interfaz (HTML/CSS/JS): ventana pywebview (en Windows usa WebView2 y trae pythonnet)
+pywebview==6.2.1
