@@ -194,3 +194,40 @@ def check_text_capacity(card_db) -> TextCapacity:
                " Acorta los textos antes de compilar.")
         return TextCapacity("issues", msg, list(issues))
     return TextCapacity("ok", "Espacio de textos del SLUS: OK")
+
+
+# ----------------------------------------------------------------------
+# Nombres y búsqueda de cartas (los usan fusiones, oponentes, drops y mazo inicial)
+# ----------------------------------------------------------------------
+def card_display_name(card_db, cid: int) -> str:
+    """Nombre real de la carta priorizando los datos cargados en memoria."""
+    from core.card_data import CARD_NAMES
+    c = card_db.get(cid)
+    if c and c.name:
+        return c.name
+    return CARD_NAMES.get(cid, f"Carta #{cid:03d}")
+
+
+def resolve_card_input(card_db, text: str) -> Optional[int]:
+    """ID (1-722), «#ID nombre», nombre exacto o nombre parcial -> id de carta, o None."""
+    txt = text.strip()
+    if not txt:
+        return None
+    if txt.isdigit():
+        val = int(txt)
+        if 1 <= val <= 722:
+            return val
+    if txt.startswith("#"):
+        parts = txt[1:].split()
+        if parts and parts[0].isdigit():
+            val = int(parts[0])
+            if 1 <= val <= 722:
+                return val
+    txt_lower = txt.lower()
+    for cid in range(1, 723):
+        if txt_lower == card_display_name(card_db, cid).lower():
+            return cid
+    for cid in range(1, 723):
+        if txt_lower in card_display_name(card_db, cid).lower():
+            return cid
+    return None
