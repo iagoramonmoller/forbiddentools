@@ -3,10 +3,12 @@
 - El idioma-fuente es el español (``locales/es.json``); su texto es EXACTAMENTE el que ya veía el usuario.
 - Los parámetros son siempre nombrados (``{id}``, ``{name}``) y se rellenan con ``str.format``; nunca se
   concatenan frases. Una llave literal se escribe ``{{`` / ``}}`` en el catálogo.
-- Un idioma sin la clave (o con la cadena vacía) cae al español; si tampoco está en español devuelve la clave.
+- Un idioma sin la clave (o con la cadena vacía) cae al español y registra un aviso (logger ``fm_suite.i18n``);
+  si tampoco está en español devuelve la clave (solo posible por error de programación).
 - Idioma por defecto: ``es``. Se cambia con ``set_language("pt")`` o con la variable de entorno ``FM_SUITE_LANG``.
 """
 import json
+import logging
 import os
 import string
 from pathlib import Path
@@ -17,7 +19,9 @@ DEFAULT_LANG = "es"
 LOCALES_DIR = Path(__file__).resolve().parent.parent / "locales"
 ENV_VAR = "FM_SUITE_LANG"
 
+log = logging.getLogger("fm_suite.i18n")
 _cache: Dict[str, Dict[str, str]] = {}
+_warned = set()
 _lang: Optional[str] = None
 
 
@@ -42,6 +46,7 @@ def _catalog(lang: str) -> Dict[str, str]:
 
 def clear_cache() -> None:
     _cache.clear()
+    _warned.clear()
 
 
 def available_languages() -> List[str]:
@@ -78,9 +83,26 @@ def has_key(key: str, lang: str = SOURCE_LANG) -> bool:
     return bool(_catalog(lang).get(key))
 
 
+def _warn_once(lang: str, key: str, fallback: str) -> None:
+    if (lang, key) not in _warned:
+        _warned.add((lang, key))
+        log.warning("i18n: falta la clave %r en %r; se usa %s", key, lang, fallback)
+
+
 def t(key: str, /, **params) -> str:
-    """Texto de ``key`` en el idioma activo (con respaldo en español), con ``params`` aplicados."""
-    text = _catalog(get_language()).get(key) or _catalog(SOURCE_LANG).get(key)
+    """Texto de ``key`` en el idioma activo, con ``params`` aplicados.
+
+    Si el idioma activo no tiene la clave (o la deja vacía) se usa el español y se registra UN aviso por
+    (idioma, clave); si tampoco existe en español se registra el aviso y se devuelve la clave (solo error de
+    programación: los tests impiden que ocurra)."""
+    lang = get_language()
+    text = _catalog(lang).get(key)
+    if not text:
+        text = _catalog(SOURCE_LANG).get(key)
+        if lang != SOURCE_LANG:
+            _warn_once(lang, key, "español" if text else "la propia clave")
+        elif not text:
+            _warn_once(lang, key, "la propia clave")
     if not text:
         return key
     return text.format(**params) if params or "{" in text else text
