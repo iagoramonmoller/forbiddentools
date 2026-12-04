@@ -29,6 +29,7 @@ from core.validation import (collect_export_errors, format_issues, ExportIssue, 
                              password_problem, unsupported_chars, text_letters, NAME_MAX_LETTERS, DESC_MAX_LETTERS)
 from core.builder import DiscRecompiler
 from services.session import SuiteSession
+from services import cards as cards_svc
 from ui.title_tab import TitleScreenTab
 from ui.project_actions import ProjectActions
 from core.changelog import take_snapshot, snapshot_from_iso, render_pre_changelog
@@ -4962,38 +4963,11 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
     def _apply_bulk_card_edit(self, ids, ops) -> int:
         """ops: {campo: (modo, valor)}; modo 0=establecer, 1=sumar, 2=multiplicar %, 3=índice de lista."""
-        def num(old, mode, v):
-            if mode == 0:
-                return int(v)
-            if mode == 1:
-                return int(old + v)
-            return int(round(old * v / 100.0))
-
-        changed = 0
-        for cid in ids:
-            c = self.card_db.get(cid)
-            if not c:
-                continue
-            before = (c.atk, c.def_, c.type_id, c.gs1, c.gs2, c.star_cost)
-            if "atk" in ops:
-                c.atk = max(0, min(5110, (num(c.atk, *ops["atk"]) // 10) * 10))
-            if "def" in ops:
-                c.def_ = max(0, min(5110, (num(c.def_, *ops["def"]) // 10) * 10))
-            if "cost" in ops:
-                c.star_cost = max(0, min(999999, num(c.star_cost, *ops["cost"])))
-            if "type" in ops:
-                c.type_id = ops["type"][1]
-            if "gs1" in ops:
-                c.gs1 = ops["gs1"][1]
-            if "gs2" in ops:
-                c.gs2 = ops["gs2"][1]
-            if before != (c.atk, c.def_, c.type_id, c.gs1, c.gs2, c.star_cost):
-                changed += 1
+        changed, processed = cards_svc.apply_bulk_edit(self.card_db, ids, ops)
+        for cid in processed:
             if self.cards_tree.exists(str(cid)):
-                self.cards_tree.item(str(cid), values=self._card_row_values(c))
-        self.log(f"Edición en lote: {changed}/{len(ids)} carta(s) modificadas "
-                 f"({', '.join(sorted(ops))}); IDs: {', '.join(str(i) for i in ids[:30])}"
-                 + (" …" if len(ids) > 30 else ""))
+                self.cards_tree.item(str(cid), values=self._card_row_values(self.card_db.get(cid)))
+        self.log(cards_svc.bulk_edit_log_line(ids, ops, changed))
         # refrescar el editor si la carta activa fue afectada
         if self.active_card and self.active_card.card_id in ids:
             c = self.active_card
@@ -5053,71 +5027,35 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
     def _refresh_text_capacity(self):
         self._text_capacity_job = None
-        try:
-            issues = self.card_db.check_text_capacity()
-        except Exception as exc:
-            self.text_capacity_var.set(f"No se pudo comprobar el espacio de textos: {exc}")
-            return
-        if issues:
+        cap = cards_svc.check_text_capacity(self.card_db)
+        if cap.status == "issues":
             self.text_capacity_lbl.configure(fg="#FF5555")
-            self.text_capacity_var.set("⚠ " + " | ".join(i["msg"] for i in issues[:3]) +
-                                       (f" (+{len(issues) - 3} más)" if len(issues) > 3 else "") +
-                                       " Acorta los textos antes de compilar.")
-        else:
+        elif cap.status == "ok":
             self.text_capacity_lbl.configure(fg="#A0A0A0")
-            self.text_capacity_var.set("Espacio de textos del SLUS: OK")
+        self.text_capacity_var.set(cap.message)
+
+    def _card_form_values(self):
+        """Lee el formulario de la carta (widgets) como valores simples para el servicio."""
+        return cards_svc.CardFormValues(
+            name=self.curr_name_var.get(), atk=self.curr_atk_var.get(), def_=self.curr_def_var.get(),
+            cost=self.curr_cost_var.get(), password=self.curr_password_var.get(),
+            description=self.curr_desc_text.get("1.0", tk.END) if hasattr(self, 'curr_desc_text') else None)
 
     def _card_form_problems(self):
         """Problemas de los valores escritos en el formulario de la carta (lo que NO se puede guardar ni exportar)."""
-        out = []
-        c = self.active_card
-        if not c:
-            return out
-        raw_atk = self.curr_atk_var.get().strip()
-        raw_def = self.curr_def_var.get().strip()
-        for label, raw in (("ATK", raw_atk), ("DEF", raw_def)):
-            if not raw.isdigit():
-                out.append(f"{label} debe ser un número entero")
-            elif int(raw) > 5110 or int(raw) % 10:
-                out.append(f"{label} {raw}: 0-5110 y múltiplo de 10")
-        raw_cost = self.curr_cost_var.get().strip().replace(",", "")
-        if not raw_cost.isdigit() or int(raw_cost) > 999999:
-            out.append("el coste debe ser un entero entre 0 y 999999")
-        pwd = self.curr_password_var.get().strip()
-        pp = password_problem(pwd)
-        if pp:
-            out.append(pp)
-        else:
-            others = [oid for oid, oc in self.card_db.cards.items() if oid != c.card_id and oc.password == pwd]
-            if others and pwd not in ("fffffffe", "00000000"):
-                out.append(f"la contraseña {pwd} ya la tiene la carta #{others[0]:03d}")
-        name = self.curr_name_var.get().strip()
-        if not name:
-            out.append("el nombre no puede estar vacío")
-        else:
-            bad = unsupported_chars(name)
-            if bad:
-                out.append("el nombre tiene caracteres que el juego no puede mostrar: " + " ".join(repr(b) for b in bad[:5]))
-            if text_letters(name) > NAME_MAX_LETTERS:
-                out.append(f"el nombre tiene {text_letters(name)} letras (máximo {NAME_MAX_LETTERS})")
-        if hasattr(self, 'curr_desc_text'):
-            dn = text_letters(self.curr_desc_text.get("1.0", tk.END).strip())
-            if dn > DESC_MAX_LETTERS:
-                out.append(f"la descripción tiene {dn} letras (máximo {DESC_MAX_LETTERS})")
-            bad = unsupported_chars(self.curr_desc_text.get("1.0", tk.END).strip(), allow_newline_and_tags=True)
-            if bad:
-                out.append("la descripción tiene caracteres que el juego no puede mostrar: " + " ".join(repr(b) for b in bad[:5]))
-        return out
+        if not self.active_card:
+            return []
+        return [i.text for i in cards_svc.card_form_problems(self.card_db, self.active_card, self._card_form_values())]
 
     def _update_text_counters(self):
         """Contadores de letras (nombre y descripción) con el límite real de las cajas de texto del juego."""
         try:
-            n = text_letters(self.curr_name_var.get().strip())
-            d = text_letters(self.curr_desc_text.get("1.0", tk.END).strip()) if hasattr(self, 'curr_desc_text') else 0
-            for lbl, val, mx in ((getattr(self, 'name_count_lbl', None), n, NAME_MAX_LETTERS),
-                                 (getattr(self, 'desc_count_lbl', None), d, DESC_MAX_LETTERS)):
+            form = self._card_form_values()
+            n, d = cards_svc.text_counters(form.name, form.description)
+            colors = {"over": "#FF5555", "warn": "#FFB347", "ok": "#A0A0A0"}
+            for lbl, ctr in ((getattr(self, 'name_count_lbl', None), n), (getattr(self, 'desc_count_lbl', None), d)):
                 if lbl is not None:
-                    lbl.configure(text=f"{val}/{mx}", fg=("#FF5555" if val > mx else ("#FFB347" if val > mx * 0.9 else "#A0A0A0")))
+                    lbl.configure(text=ctr.text, fg=colors[ctr.level])
         except Exception:
             pass
 
@@ -5140,32 +5078,8 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             return
 
         try:
-            new_name = self.curr_name_var.get().strip()
-            if new_name:
-                self.active_card.name = new_name
-
-            new_atk = int(self.curr_atk_var.get().strip())
-            new_def = int(self.curr_def_var.get().strip())
-            new_cost = int(self.curr_cost_var.get().strip().replace(",", ""))
-            pwd = self.curr_password_var.get().strip()
-
-            type_id = self.active_card.type_id   # el tipo no es editable
-
-            gs1_name = self.curr_gs1_var.get()
-            gs1_id = GUARDIAN_STARS.index(gs1_name) if gs1_name in GUARDIAN_STARS else self.active_card.gs1
-
-            gs2_name = self.curr_gs2_var.get()
-            gs2_id = GUARDIAN_STARS.index(gs2_name) if gs2_name in GUARDIAN_STARS else self.active_card.gs2
-
-            self.active_card.atk = max(0, min(5110, (new_atk // 10) * 10))
-            self.active_card.def_ = max(0, min(5110, (new_def // 10) * 10))
-            self.active_card.type_id = type_id
-            self.active_card.gs1 = gs1_id
-            self.active_card.gs2 = gs2_id
-            self.active_card.password = pwd
-            self.active_card.star_cost = max(0, min(999999, new_cost))
-            if hasattr(self, 'curr_desc_text'):
-                self.active_card.description = self.curr_desc_text.get("1.0", tk.END).strip()
+            cards_svc.apply_card_form(self.active_card, self._card_form_values(),
+                                      self.curr_gs1_var.get(), self.curr_gs2_var.get())
 
             # Update item in tree if present
             if self.cards_tree.exists(str(self.active_card.card_id)):
