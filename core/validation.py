@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from core.cards import TBL_CHAR_TO_BYTE, ACCENT_NORMALIZE, TAG_RE, TYPE_TAG_TO_ID, TOTAL_CARDS
 from core.card_data import CARD_TYPES, GUARDIAN_STARS
+from services.i18n import t
 
 # Contraseñas "sin contraseña" que el juego vanilla usa para cartas no obtenibles por contraseña
 # (24 cartas del SLUS vanilla llevan fffffffe). No cuentan como repetidas.
@@ -101,10 +102,10 @@ def text_length_problems(name: str, description: str) -> List[str]:
     out: List[str] = []
     n = text_letters(name or "")
     if n > NAME_MAX_LETTERS:
-        out.append(f"el nombre tiene {n} letras; máximo {NAME_MAX_LETTERS} (límite de la caja de texto del juego)")
+        out.append(t("validation.text_length_problems_1", n=n, max=NAME_MAX_LETTERS))
     d = text_letters(description or "")
     if d > DESC_MAX_LETTERS:
-        out.append(f"la descripción tiene {d} letras; máximo {DESC_MAX_LETTERS} (límite de la caja de texto del juego)")
+        out.append(t("validation.text_length_problems_2", d=d, max=DESC_MAX_LETTERS))
     return out
 
 
@@ -113,9 +114,9 @@ def password_problem(pwd: str) -> Optional[str]:
     if pwd in SENTINEL_PASSWORDS:
         return None
     if len(pwd) != 8:
-        return f"la contraseña «{pwd}» tiene {len(pwd)} dígitos (debe tener exactamente 8)"
+        return t("validation.password_problem_1", pwd=pwd, digits=len(pwd))
     if not PASSWORD_RE.match(pwd):
-        return f"la contraseña «{pwd}» solo puede llevar dígitos 0-9"
+        return t("validation.password_problem_2", pwd=pwd)
     return None
 
 
@@ -123,33 +124,32 @@ def card_value_problems(card: Any) -> List[str]:
     """Problemas de los valores de UNA carta (sin mirar duplicados entre cartas)."""
     out: List[str] = []
     if not card.name or not card.name.strip():
-        out.append("nombre vacío")
+        out.append(t("validation.card_value_problems_1"))
     else:
         bad = unsupported_chars(card.name)
         if bad:
-            out.append("el nombre tiene caracteres que el juego no puede mostrar: " + " ".join(repr(c) for c in bad[:6]))
+            out.append(t("validation.card_value_problems_2", chars=" ".join(repr(c) for c in bad[:6])))
     if not isinstance(card.atk, int) or not (0 <= card.atk <= MAX_STAT) or card.atk % 10:
-        out.append(f"ATK {card.atk} inválido (0-{MAX_STAT}, múltiplo de 10)")
+        out.append(t("validation.card_value_problems_3", atk=card.atk, MAX_STAT=MAX_STAT))
     if not isinstance(card.def_, int) or not (0 <= card.def_ <= MAX_STAT) or card.def_ % 10:
-        out.append(f"DEF {card.def_} inválido (0-{MAX_STAT}, múltiplo de 10)")
+        out.append(t("validation.card_value_problems_4", def_=card.def_, MAX_STAT=MAX_STAT))
     if not (0 <= card.type_id < len(CARD_TYPES)):
-        out.append(f"tipo {card.type_id} inválido (0-{len(CARD_TYPES) - 1})")
+        out.append(t("validation.card_value_problems_5", type_id=card.type_id, max=len(CARD_TYPES) - 1))
     base_t = getattr(card, "base_type_id", None)
     if base_t is not None and card.type_id != base_t:
-        out.append(f"el tipo no se puede cambiar (era {CARD_TYPES[base_t] if 0 <= base_t < len(CARD_TYPES) else base_t}): "
-                   "los efectos y las tablas de equipo/ritual/trampa van por id de carta")
-    for label, gs in (("Guardian Star 1", card.gs1), ("Guardian Star 2", card.gs2)):
+        out.append(t("validation.card_value_problems_6", was=CARD_TYPES[base_t] if 0 <= base_t < len(CARD_TYPES) else base_t))
+    for label, gs in ((t("validation.card_value_problems_7"), card.gs1), (t("validation.card_value_problems_8"), card.gs2)):
         if not (0 <= gs < len(GUARDIAN_STARS)):
-            out.append(f"{label} {gs} inválida (0-{len(GUARDIAN_STARS) - 1})")
+            out.append(t("validation.card_value_problems_9", label=label, gs=gs, max=len(GUARDIAN_STARS) - 1))
     if not (0 <= card.star_cost <= MAX_STAR_COST):
-        out.append(f"coste en Starchips {card.star_cost} inválido (0-{MAX_STAR_COST})")
+        out.append(t("validation.card_value_problems_10", star_cost=card.star_cost, MAX_STAR_COST=MAX_STAR_COST))
     pw = password_problem(card.password)
     if pw:
         out.append(pw)
     out.extend(text_length_problems(card.name, card.description))
     bad = unsupported_chars(card.description or "", allow_newline_and_tags=True)
     if bad:
-        out.append("la descripción tiene caracteres que el juego no puede mostrar: " + " ".join(repr(c) for c in bad[:6]))
+        out.append(t("validation.card_value_problems_11", chars=" ".join(repr(c) for c in bad[:6])))
     return out
 
 
@@ -171,12 +171,12 @@ def pool_sum_problems(drop_db: Any) -> List[ExportIssue]:
         for pool_name in STORED_POOL_NAMES:
             pool = d.deck_pool if pool_name == "Deck" else d.pools.get(pool_name, [])
             tot = sum(pool)
-            label = "mazo (Deck)" if pool_name == "Deck" else f"drop {pool_name}"
+            label = t("validation.pool_sum_problems_1") if pool_name == "Deck" else t("validation.pool_sum_problems_2", pool_name=pool_name)
             if tot != POOL_TARGET_SUM:
                 out.append(ExportIssue(
-                    "Drops", f"{d.name}: el pool de {label} suma {tot}, debe sumar exactamente {POOL_TARGET_SUM}."))
+                    t("validation.pool_sum_problems_3"), t("validation.pool_sum_problems_4", name=d.name, label=label, tot=tot, target=POOL_TARGET_SUM)))
             elif any((w < 0 or w > max_w) for w in pool):
-                out.append(ExportIssue("Drops", f"{d.name}: el pool de {label} tiene pesos fuera de 0-{max_w}."))
+                out.append(ExportIssue(t("validation.pool_sum_problems_3"), t("validation.pool_sum_problems_5", name=d.name, label=label, max_w=max_w)))
     return out
 
 
@@ -202,18 +202,15 @@ def starter_deck_problems(starter_deck_db: Any) -> List[ExportIssue]:
     total_draws = sum(p.draws for p in pools)
     if total_draws != DECK_SIZE:
         out.append(ExportIssue(
-            "Mazo inicial", f"Los sorteos de los pools suman {total_draws}; deben sumar exactamente {DECK_SIZE} "
-                            f"(el mazo del jugador tiene {DECK_SIZE} cartas)."))
+            t("validation.starter_deck_problems_1"), t("validation.starter_deck_problems_2", total_draws=total_draws, DECK_SIZE=DECK_SIZE)))
     for p in pools:
         hidden = [i + 1 for i in range(SCAN_LIMIT, len(p.weights)) if p.weights[i] > 0]
         if hidden:
             out.append(ExportIssue(
-                "Mazo inicial", f"El pool «{p.name}» da peso a la(s) carta(s) #{', #'.join(map(str, hidden))}: el juego solo "
-                                f"mira las primeras {SCAN_LIMIT}, nunca saldrían y el sorteo fallaría."))
+                t("validation.starter_deck_problems_1"), t("validation.starter_deck_problems_3", name=p.name, ids=', #'.join(map(str, hidden)), SCAN_LIMIT=SCAN_LIMIT)))
         elif sum(p.weights[:SCAN_LIMIT]) < POOL_SUM:
             out.append(ExportIssue(
-                "Mazo inicial", f"El pool «{p.name}» suma {sum(p.weights[:SCAN_LIMIT])} (< {POOL_SUM}): algunos sorteos "
-                                f"no caerían en ninguna carta y el mazo quedaría incompleto."))
+                t("validation.starter_deck_problems_1"), t("validation.starter_deck_problems_4", name=p.name, total=sum(p.weights[:SCAN_LIMIT]), POOL_SUM=POOL_SUM)))
     # Factibilidad (Hall): para cada grupo de pools, sorteos <= 3 x cartas distintas alcanzables.
     sets = [_reachable(p.weights) for p in pools]
     n = len(pools)
@@ -228,8 +225,7 @@ def starter_deck_problems(starter_deck_db: Any) -> List[ExportIssue]:
         _, idx, need, have = worst
         names = ", ".join(f"«{pools[i].name}»" for i in idx)
         out.append(ExportIssue(
-            "Mazo inicial", f"{names}: piden {need} cartas pero solo hay {have} cartas distintas posibles "
-                            f"(máx. {COPY_LIMIT} copias cada una = {COPY_LIMIT * have}). El juego se colgaría al empezar una partida nueva."))
+            t("validation.starter_deck_problems_1"), t("validation.starter_deck_problems_5", names=names, need=need, have=have, COPY_LIMIT=COPY_LIMIT, max_cards=COPY_LIMIT * have)))
     return out
 
 
@@ -242,12 +238,10 @@ def deck_pool_problems(drop_db: Any) -> List[ExportIssue]:
         distinct = len(_reachable(pool))
         if distinct < MIN_DISTINCT_DECK:
             out.append(ExportIssue(
-                "Drops", f"{d.name}: su pool de mazo (Deck) tiene {distinct} cartas distintas; necesita al menos "
-                         f"{MIN_DISTINCT_DECK} (40 cartas, máx. {COPY_LIMIT} copias). El juego se colgaría al empezar el duelo."))
+                t("validation.pool_sum_problems_3"), t("validation.deck_pool_problems_2", name=d.name, distinct=distinct, MIN_DISTINCT_DECK=MIN_DISTINCT_DECK, COPY_LIMIT=COPY_LIMIT)))
         if hidden:
             out.append(ExportIssue(
-                "Drops", f"{d.name}: su pool de mazo (Deck) da peso a la(s) carta(s) #{', #'.join(map(str, hidden))}: el juego solo "
-                         f"mira las primeras {SCAN_LIMIT} y nunca las sacaría."))
+                t("validation.pool_sum_problems_3"), t("validation.deck_pool_problems_3", name=d.name, ids=', #'.join(map(str, hidden)), SCAN_LIMIT=SCAN_LIMIT)))
     return out
 
 
@@ -259,7 +253,7 @@ def collect_export_errors(card_db: Any = None, fusion_db: Any = None, deck_db: A
 
     # Multiplicador
     if not isinstance(drop_multiplier, int) or not (1 <= drop_multiplier <= 100):
-        issues.append(ExportIssue("Motor", f"El multiplicador de drops {drop_multiplier!r} no es válido (1-100)."))
+        issues.append(ExportIssue(t("validation.collect_export_errors_1"), t("validation.collect_export_errors_2", drop_multiplier=drop_multiplier)))
 
     # Cartas
     if card_db is not None:
@@ -267,19 +261,18 @@ def collect_export_errors(card_db: Any = None, fusion_db: Any = None, deck_db: A
         for cid in sorted(card_db.cards):
             for p in card_value_problems(card_db.cards[cid]):
                 if shown < 4 * MAX_ERRORS_PER_KIND:
-                    issues.append(ExportIssue("Cartas", f"#{cid:03d} {card_db.cards[cid].name}: {p}.", cid))
+                    issues.append(ExportIssue(t("validation.collect_export_errors_3"), f"#{cid:03d} {card_db.cards[cid].name}: {p}.", cid))
                 shown += 1
         if shown > 4 * MAX_ERRORS_PER_KIND:
-            issues.append(ExportIssue("Cartas", f"… y {shown - 4 * MAX_ERRORS_PER_KIND} problemas más en cartas."))
+            issues.append(ExportIssue(t("validation.collect_export_errors_3"), t("validation.collect_export_errors_4", n=shown - 4 * MAX_ERRORS_PER_KIND)))
         for pwd, ids in sorted(duplicate_passwords(card_db).items()):
             issues.append(ExportIssue(
-                "Cartas", "contraseña " + pwd + " repetida en " + ", ".join(f"#{i:03d}" for i in ids[:6]) +
-                (" …" if len(ids) > 6 else "") + ". Cada carta necesita una contraseña distinta.", ids[0]))
+                t("validation.collect_export_errors_3"), t("validation.collect_export_errors_5", pwd=pwd, ids=", ".join(f"#{i:03d}" for i in ids[:6]), more=" …" if len(ids) > 6 else ""), ids[0]))
         try:
             for it in card_db.check_text_capacity():
-                issues.append(ExportIssue("Cartas", it["msg"], it.get("card_id", 0)))
+                issues.append(ExportIssue(t("validation.collect_export_errors_3"), it["msg"], it.get("card_id", 0)))
         except Exception as exc:  # pragma: no cover - defensivo
-            issues.append(ExportIssue("Cartas", f"No se pudo comprobar el espacio de textos: {exc}"))
+            issues.append(ExportIssue(t("validation.collect_export_errors_3"), t("validation.collect_export_errors_6", exc=exc)))
 
     # Pools de drop / mazo de los duelistas
     if drop_db is not None:
@@ -287,16 +280,15 @@ def collect_export_errors(card_db: Any = None, fusion_db: Any = None, deck_db: A
         issues.extend(deck_pool_problems(drop_db))
         if not getattr(drop_db, "is_16bit", True) and not allow_8bit_drops:
             issues.append(ExportIssue(
-                "Drops", "La base usa pools de 8 bits (formato NO verificado). Solo se pueden grabar si activas "
-                         "la opción en «☠ Zona de Peligro»."))
+                t("validation.pool_sum_problems_3"), t("validation.collect_export_errors_8")))
 
     # Mazo inicial
     if starter_deck_db is not None:
         for p in getattr(starter_deck_db, "pools", []):
             if p.total_weight <= 0:
-                issues.append(ExportIssue("Mazo inicial", f"El pool «{p.name}» no tiene ninguna carta (suma 0)."))
+                issues.append(ExportIssue(t("validation.starter_deck_problems_1"), t("validation.collect_export_errors_10", name=p.name)))
             if not (1 <= p.draws <= 40):
-                issues.append(ExportIssue("Mazo inicial", f"El pool «{p.name}» tiene {p.draws} sorteos (1-40)."))
+                issues.append(ExportIssue(t("validation.starter_deck_problems_1"), t("validation.collect_export_errors_11", name=p.name, draws=p.draws)))
         issues.extend(starter_deck_problems(starter_deck_db))
 
     # Fusiones
@@ -306,7 +298,7 @@ def collect_export_errors(card_db: Any = None, fusion_db: Any = None, deck_db: A
             if not (1 <= a <= TOTAL_CARDS and 1 <= b <= TOTAL_CARDS and 1 <= r <= TOTAL_CARDS):
                 bad += 1
         if bad:
-            issues.append(ExportIssue("Fusiones", f"{bad} fusiones con cartas o resultado fuera de 1-{TOTAL_CARDS}."))
+            issues.append(ExportIssue(t("validation.collect_export_errors_12"), t("validation.collect_export_errors_13", bad=bad, TOTAL_CARDS=TOTAL_CARDS)))
 
     return issues
 
@@ -314,5 +306,5 @@ def collect_export_errors(card_db: Any = None, fusion_db: Any = None, deck_db: A
 def format_issues(issues: List[ExportIssue], limit: int = 15) -> str:
     lines = [f"• {i}" for i in issues[:limit]]
     if len(issues) > limit:
-        lines.append(f"… y {len(issues) - limit} más.")
+        lines.append(t("validation.format_issues", n=len(issues) - limit))
     return "\n".join(lines)

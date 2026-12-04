@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from core.card_data import CARD_TYPES, GUARDIAN_STARS, OPPONENT_NAMES, get_card_name
 from core.drops import POOL_NAMES
+from services.i18n import t
 
 # Máximo de líneas detalladas por sección (evita informes de miles de líneas
 # al importar un mod completo; el resumen numérico siempre es exacto).
@@ -179,19 +180,19 @@ def _weights_line(label: str, wb, wa, after) -> List[str]:
         shown = [fmt(i) for i in idxs[:MAX_NAMES_PER_LINE]]
         txt = ", ".join(shown)
         if len(idxs) > MAX_NAMES_PER_LINE:
-            txt += f", … y {len(idxs) - MAX_NAMES_PER_LINE} más (lista completa en el JSON)"
+            txt += t("changelog.names", n=len(idxs) - MAX_NAMES_PER_LINE)
         return txt
 
     parts = []
     if added:
-        parts.append(f"añadidas ({len(added)}): " + names(added, lambda i: f"{_cname(i + 1, after)} 0→{wa[i]}"))
+        parts.append(t("changelog.weights_line_1", added=len(added), names=names(added, lambda i: f"{_cname(i + 1, after)} 0→{wa[i]}")))
     if removed:
-        parts.append(f"retiradas ({len(removed)}): " + names(removed, lambda i: f"{_cname(i + 1, after)} {wb[i]}→0"))
+        parts.append(t("changelog.weights_line_2", removed=len(removed), names=names(removed, lambda i: f"{_cname(i + 1, after)} {wb[i]}→0")))
     if rew:
         if len(rew) <= 6:
-            parts.append(f"reajustadas ({len(rew)}): " + ", ".join(f"{_cname(i + 1, after)} {wb[i]}→{wa[i]}" for i in rew))
+            parts.append(t("changelog.weights_line_3", rewritten=len(rew), changes=", ".join(f"{_cname(i + 1, after)} {wb[i]}→{wa[i]}" for i in rew)))
         else:
-            parts.append(f"{len(rew)} cartas con peso reajustado (detalle en el JSON)")
+            parts.append(t("changelog.weights_line_4", rewritten=len(rew)))
     return [f"{label}: " + "; ".join(parts)]
 
 
@@ -204,22 +205,22 @@ def diff_snapshots(before: Dict[str, Any], after: Dict[str, Any]) -> Dict[str, L
     labels = [
         ("name", "nombre", str), ("atk", "ATK", str), ("def", "DEF", str),
         ("type_id", "tipo", lambda v: _type_name(v)),
-        ("gs1", "Guardian Star 1", lambda v: _gs_name(v)),
-        ("gs2", "Guardian Star 2", lambda v: _gs_name(v)),
-        ("password", "password", str), ("star_cost", "costo Star Chips", lambda v: f"{v:,}"),
+        ("gs1", t("changelog.diff_snapshots_1"), lambda v: _gs_name(v)),
+        ("gs2", t("changelog.diff_snapshots_2"), lambda v: _gs_name(v)),
+        ("password", "password", str), ("star_cost", t("changelog.diff_snapshots_3"), lambda v: f"{v:,}"),
     ]
     for cid in sorted(after["cards"]):
         a = after["cards"][cid]
         b = before["cards"].get(cid)
         if b is None:
-            lines.append(f"{_cname(cid, after)}: carta nueva")
+            lines.append(t("changelog.diff_snapshots_4", name=_cname(cid, after)))
             continue
         parts = []
         for key, label, fmt in labels:
             if a[key] != b[key]:
                 parts.append(f"{label}: {fmt(b[key])} → {fmt(a[key])}")
         if a["description"] != b["description"]:
-            parts.append("descripción modificada")
+            parts.append(t("changelog.diff_snapshots_5"))
         if parts:
             lines.append(f"{_cname(cid, after)}: " + "; ".join(parts))
     if lines:
@@ -234,13 +235,12 @@ def diff_snapshots(before: Dict[str, Any], after: Dict[str, Any]) -> Dict[str, L
     for a_, b_ in added:
         lines.append(f"+ {_cname(a_, after)} + {_cname(b_, after)} → {_cname(af[(a_, b_)], after)}")
     for a_, b_ in removed:
-        lines.append(f"− {_cname(a_, before)} + {_cname(b_, before)} (era → {_cname(bf[(a_, b_)], before)})")
+        lines.append(t("changelog.diff_snapshots_6", name_a=_cname(a_, before), name_b=_cname(b_, before), name_old=_cname(bf[(a_, b_)], before)))
     for a_, b_ in changed:
         lines.append(f"~ {_cname(a_, after)} + {_cname(b_, after)}: "
                      f"{_cname(bf[(a_, b_)], before)} → {_cname(af[(a_, b_)], after)}")
     if lines:
-        lines.insert(0, f"Resumen: {len(added)} añadidas, {len(removed)} eliminadas, "
-                        f"{len(changed)} con resultado cambiado (total {len(bf):,} → {len(af):,}).")
+        lines.insert(0, t("changelog.diff_snapshots_7", added=len(added), removed=len(removed), changed=len(changed), before=len(bf), after=len(af)))
         out["Fusiones"] = lines
 
     # --- Pool Deck (mazo real del duelista) ---
@@ -249,7 +249,7 @@ def diff_snapshots(before: Dict[str, Any], after: Dict[str, Any]) -> Dict[str, L
         a, b = after["deck_pools"][did], before.get("deck_pools", {}).get(did)
         if b is None:
             continue
-        lines.extend(_weights_line(f"{a['name']} [Deck] (de 2048)", b["weights"], a["weights"], after))
+        lines.extend(_weights_line(t("changelog.diff_snapshots_8", name=a['name']), b["weights"], a["weights"], after))
     if lines:
         out["Mazo del duelista (pool Deck, sobre 2048)"] = lines
 
@@ -272,8 +272,8 @@ def diff_snapshots(before: Dict[str, Any], after: Dict[str, Any]) -> Dict[str, L
         if b is None:
             continue
         if a["draws"] != b["draws"]:
-            lines.append(f"Pool {idx} ({a['name']}): extracciones {b['draws']} → {a['draws']}")
-        lines.extend(_weights_line(f"Pool {idx} ({a['name']}) (de 2048)", b["weights"], a["weights"], after))
+            lines.append(t("changelog.diff_snapshots_9", idx=idx, name=a['name'], draws_before=b['draws'], draws_after=a['draws']))
+        lines.extend(_weights_line(t("changelog.diff_snapshots_10", idx=idx, name=a['name']), b["weights"], a["weights"], after))
     if lines:
         out["Mazo inicial (pesos sobre 2048)"] = lines
 
@@ -285,7 +285,7 @@ def diff_snapshots(before: Dict[str, Any], after: Dict[str, Any]) -> Dict[str, L
             continue
         diffs = [k for k in a if a[k] != b.get(k)]
         if diffs:
-            lines.append(f"Campo {fid} ({a.get('name_es', '')}): modificado ({', '.join(sorted(diffs))})")
+            lines.append(t("changelog.diff_snapshots_11", fid=fid, name=a.get('name_es', ''), fields=', '.join(sorted(diffs))))
     if lines:
         out["Campos de duelo"] = lines
 
@@ -293,10 +293,10 @@ def diff_snapshots(before: Dict[str, Any], after: Dict[str, Any]) -> Dict[str, L
     lines = []
     for cid in sorted(after["art"]):
         if before["art"].get(cid) != after["art"][cid]:
-            lines.append(f"{_cname(cid, after)}: arte personalizado inyectado")
+            lines.append(t("changelog.diff_snapshots_12", name=_cname(cid, after)))
     for cid in sorted(before["art"]):
         if cid not in after["art"]:
-            lines.append(f"{_cname(cid, after, before)}: arte personalizado retirado")
+            lines.append(t("changelog.diff_snapshots_13", name=_cname(cid, after, before)))
     if lines:
         out["Arte de cartas"] = lines
 
@@ -451,7 +451,7 @@ def _count(seq) -> Dict[int, int]:
 def _write_diff(w, diff: Dict[str, List[str]], level: str = "##", limit: Optional[int] = None) -> None:
     max_lines = MAX_DETAIL_LINES if limit is None else limit
     if not diff:
-        w("_Sin cambios._\n\n")
+        w(t("changelog.write_diff_1"))
         return
     for sec, lines in diff.items():
         n = sum(1 for l in lines if not l.startswith("Resumen:"))
@@ -466,7 +466,7 @@ def _write_diff(w, diff: Dict[str, List[str]], level: str = "##", limit: Optiona
             w(f"- {l}\n")
             shown += 1
         if n - shown > 0:
-            w(f"- … y {n - shown} cambio(s) más (omitidos por longitud)\n")
+            w(t("changelog.write_diff_2", n=n - shown))
         w("\n")
 
 
@@ -480,39 +480,37 @@ def render_markdown(
     meta = meta or {}
     buf = io.StringIO()
     w = buf.write
-    w("# Changelog de la ROM\n\n")
-    w(f"- Generado: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}\n")
-    for key in ("Imagen de salida", "ISO base", "Mod / base de ejecutable",
-                "Multiplicador de drop"):
+    w(t("changelog.render_markdown_1"))
+    w(t("changelog.render_markdown_2", date=datetime.datetime.now().strftime('%Y-%m-%d %H:%M')))
+    for key in (t("changelog.render_markdown_3"), t("changelog.render_markdown_4"), t("changelog.render_markdown_5"),
+                t("changelog.render_markdown_6")):
         if meta.get(key) not in (None, ""):
             w(f"- {key}: {meta[key]}\n")
     w("\n")
     if notes and notes.strip():
-        w("## Notas de la compilación\n\n")
+        w(t("changelog.render_markdown_7"))
         w(notes.strip() + "\n\n")
     if original_diff is not None and original_equals_base:
-        w("## Cambios vs. juego original (SLUS-01411)\n\n")
-        w("_La ISO base cargada es idéntica a la original; no hay una capa de MOD._\n\n")
+        w(t("changelog.render_markdown_8"))
+        w(t("changelog.render_markdown_9"))
         _write_diff(w, diff, "###")
     elif original_diff is not None:
-        w("# A. Cambios vs. juego original (SLUS-01411)\n\n")
-        w("_Incluye todo lo que aporta el MOD cargado más tus ediciones._\n\n")
+        w(t("changelog.render_markdown_10"))
+        w(t("changelog.render_markdown_11"))
         _write_diff(w, original_diff, "##")
-        w("# B. Tus ediciones vs. la ISO/MOD cargada\n\n")
+        w(t("changelog.render_markdown_12"))
         _write_diff(w, diff, "##")
     else:
-        w("# Tus ediciones vs. la ISO/MOD cargada\n\n")
-        w("_La ISO original no estaba cargada al compilar, por lo que no hay comparación "
-          "contra el juego original._\n\n")
+        w(t("changelog.render_markdown_13"))
+        w(t("changelog.render_markdown_14"))
         _write_diff(w, diff, "##")
     if meta.get("engine_notes"):
-        w("## Parches de motor aplicados\n\n")
+        w(t("changelog.render_markdown_15"))
         for n in meta["engine_notes"]:
             w(f"- {n}\n")
         w("\n")
-    w("_Detalle completo sin cortes, con nombres de carta: archivo `*_CHANGELOG_FULL.json` junto a la ISO._\n\n")
-    w("_Nota: el diff compara contra la ISO base cargada en la suite. Si se importó un mod "
-      "o IA de otra ISO, sus datos aparecen como cambios respecto a esa base._\n")
+    w(t("changelog.render_markdown_16"))
+    w(t("changelog.render_markdown_17"))
     return buf.getvalue()
 
 
@@ -522,9 +520,9 @@ def render_pre_changelog(original: Dict[str, Any], current: Dict[str, Any]) -> s
     diff = diff_snapshots(original, current)
     buf = io.StringIO()
     w = buf.write
-    w("# Pre-changelog: estado actual vs. ISO original (SLUS-01411)\n\n")
-    w(f"- Generado: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}\n")
-    w("- Lista únicamente lo que es distinto del juego original; lo idéntico no aparece.\n\n")
+    w(t("changelog.render_pre_changelog_1"))
+    w(t("changelog.render_markdown_2", date=datetime.datetime.now().strftime('%Y-%m-%d %H:%M')))
+    w(t("changelog.render_pre_changelog_3"))
     _write_diff(w, diff, "##", limit=10**9)
     return buf.getvalue()
 
@@ -561,8 +559,7 @@ def write_changelog(
 
     # Lista completa y estructurada (sin cortes) para IA/scripts.
     payload = {
-        "description": "Lista completa de cambios de la ROM. 'vs_original' compara contra el juego "
-                       "original SLUS-01411 (null si no se cargó); 'vs_loaded_base' contra la ISO/MOD cargada.",
+        "description": t("changelog.write_changelog"),
         "generated": datetime.datetime.now().isoformat(timespec="seconds"),
         "meta": {k: v for k, v in (meta or {}).items()},
         "notes": notes or "",
