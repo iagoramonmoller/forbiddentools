@@ -10,6 +10,7 @@ from core.card_data import CARD_NAMES, get_card_name
 from core.cdrom import PS1DiscImage
 from core.drops import POOL_NAMES, POOL_TARGET_SUM, RANK_INFO
 from services.cards import Issue
+from services.i18n import msg
 
 NO_PASSWORD = "fffffffe"
 
@@ -51,9 +52,9 @@ def drops_table(drop_db, card_db, duelist_id: int, pool_name: str, query: str, o
     pool_sum = duelist.get_pool_sum(pool_name)
     pct_sum = (pool_sum / float(POOL_TARGET_SUM)) * 100.0
     sum_ok = pool_sum == POOL_TARGET_SUM
-    sum_text = f"Suma: {pool_sum} / {POOL_TARGET_SUM} ({pct_sum:.1f}%)"
+    sum_text = msg("drops.drops_table_1", pool_sum=pool_sum, target=POOL_TARGET_SUM, pct_sum=pct_sum)
     if not sum_ok:
-        sum_text = f"Suma: {pool_sum} / {POOL_TARGET_SUM} ({pct_sum:.1f}%)  ⛔ BLOQUEA LA EXPORTACIÓN"
+        sum_text = msg("drops.drops_table_2", pool_sum=pool_sum, target=POOL_TARGET_SUM, pct_sum=pct_sum)
 
     query = query.strip().lower()
     active_count = 0
@@ -75,7 +76,7 @@ def drops_table(drop_db, card_db, duelist_id: int, pool_name: str, query: str, o
                                       f"{pct:.2f} %", RANK_INFO[pool_name]["badge"])))
     # Orden: pesos distintos de cero primero (desc), luego por ID
     items.sort(key=lambda r: (r.weight, -r.card_id), reverse=True)
-    return DropsTable(sum_text, sum_ok, f"Cartas en Pool: {active_count} / 722", items)
+    return DropsTable(sum_text, sum_ok, msg("drops.drops_table_3", active_count=active_count), items)
 
 
 @dataclass
@@ -89,8 +90,8 @@ def card_weight_info(drop_db, card_obj, duelist_id: int, pool_name: str, cid: in
     duelist = drop_db.get_duelist(duelist_id)
     if duelist:
         w = duelist.get_card_weight(pool_name, cid)
-        return CardWeightInfo(f"Carta: #{cid:03d} {card_obj.name}", w, f"{(w / float(POOL_TARGET_SUM)) * 100.0:.2f} %")
-    return CardWeightInfo(f"Carta: #{cid:03d} {card_obj.name}", None, "")
+        return CardWeightInfo(msg("drops.card_weight_info", cid=cid, name=card_obj.name), w, f"{(w / float(POOL_TARGET_SUM)) * 100.0:.2f} %")
+    return CardWeightInfo(msg("drops.card_weight_info", cid=cid, name=card_obj.name), None, "")
 
 
 def weight_typing_pct(text: str) -> str:
@@ -106,8 +107,7 @@ def save_weight(drop_db, duelist_id: int, pool_name: str, cid: int, text: str) -
     try:
         new_w = max(0, min(POOL_TARGET_SUM, int(text.strip())))
     except ValueError:
-        return DropEdit(False, Issue("drops.weight_not_integer", {"max": POOL_TARGET_SUM},
-                                     f"El peso debe ser un número entero entre 0 y {POOL_TARGET_SUM}."))
+        return DropEdit(False, Issue("drops.weight_not_integer", {"max": POOL_TARGET_SUM}))
     duelist = drop_db.get_duelist(duelist_id)
     if not duelist:
         return DropEdit(False)
@@ -117,7 +117,7 @@ def save_weight(drop_db, duelist_id: int, pool_name: str, cid: int, text: str) -
 
 def drop_update_message(duelist_name: str, pool_name: str, cid: int, weight: int) -> str:
     pct = (weight / float(POOL_TARGET_SUM)) * 100.0
-    return f"Drop actualizado: {duelist_name} [{pool_name}] -> #{cid:03d} {get_card_name(cid)} = {weight}/2048 ({pct:.2f}%)"
+    return msg("drops.drop_update_message", duelist_name=duelist_name, pool_name=pool_name, cid=cid, card_name=get_card_name(cid), weight=weight, pct=pct)
 
 
 def normalize_pool(drop_db, duelist_id: int, pool_name: str) -> DropEdit:
@@ -127,10 +127,9 @@ def normalize_pool(drop_db, duelist_id: int, pool_name: str) -> DropEdit:
     if duelist.normalize_pool(pool_name):
         return DropEdit(
             True, None,
-            f"Pool normalizado con éxito: {duelist.name} [{pool_name}] suma exactamente 2048.",
-            f"El pool {pool_name} de {duelist.name} ha sido auto-balanceado.\n\nSuma total: 2048 / 2048 (100.0%).")
-    return DropEdit(False, Issue("drops.normalize_empty", {},
-                                 "No se pudo normalizar: no hay cartas con peso mayor a 0 en este pool."))
+            msg("drops.normalize_pool_1", name=duelist.name, pool_name=pool_name),
+            msg("drops.normalize_pool_2", pool_name=pool_name, name=duelist.name))
+    return DropEdit(False, Issue("drops.normalize_empty", {}))
 
 
 # ----------------------------------------------------------------------
@@ -148,7 +147,7 @@ def restore_pools(drop_db, snap) -> None:
 
 
 def undo_message(n: int) -> str:
-    return f"Deshecha la última operación de igualación/alta de cartas ({n} oponente(s))."
+    return msg("drops.undo_message", n=n)
 
 
 @dataclass
@@ -163,27 +162,25 @@ def equalize_plan(drop_db, op: str, pool_name: str, all_duelists: bool, selected
     """(plan, None) o (None, Issue) si no hay oponente seleccionado."""
     if all_duelists:
         targets = list(drop_db.duelists)
-        scope = "los 39 oponentes"
+        scope = msg("drops.equalize_plan_1")
     else:
         d = drop_db.get_duelist(selected_duelist_id)
         if not d:
-            return None, Issue("drops.no_opponent", {}, "Selecciona un oponente primero.")
+            return None, Issue("drops.no_opponent", {})
         targets = [d]
         scope = d.name
     titles = {
-        "categories": ("Igualar categorías",
-                       "Los 3 pools de drop (SA-POW, BCD, SA-TEC) pasarán a tener la misma lista de cartas. El mazo (Deck) no se toca."),
-        "tec_pow": ("Igualar TEC/POW",
-                    "SA-POW y SA-TEC compartirán cartas. BCD es un único pool y el mazo (Deck) no se toca."),
-        "weights": ("Igualar pesos",
-                    f"Todas las cartas del pool {pool_name} tendrán el mismo peso (2048 / nº de cartas)."),
+        "categories": (msg("drops.equalize_plan_2"),
+                       msg("drops.equalize_plan_3")),
+        "tec_pow": (msg("drops.equalize_plan_4"),
+                    msg("drops.equalize_plan_5")),
+        "weights": (msg("drops.equalize_plan_6"),
+                    msg("drops.equalize_plan_7", pool_name=pool_name)),
     }
     title, desc = titles[op]
-    extra = ("\n\nLas cartas añadidas entran con el mayor peso que tenían en los otros pools y cada pool "
-             "se renormaliza a 2048. Usa «Igualar pesos» después si quieres pesos iguales."
+    extra = (msg("drops.equalize_plan_8")
              if op != "weights" else "")
-    text = (f"{desc}\n\nAplicar a: {scope}.{extra}\n\n"
-            "Puedes deshacer solo la última operación con «Deshacer». ¿Continuar?")
+    text = (msg("drops.equalize_plan_9", desc=desc, scope=scope, extra=extra))
     return EqualizePlan(targets, scope, title, text), None
 
 
@@ -198,7 +195,7 @@ def apply_equalize(plan: EqualizePlan, op: str, pool_name: str) -> Tuple[Dict, i
             touched += d.equalize_tec_pow()
         else:
             touched += 1 if d.equalize_weights(pool_name) else 0
-    what = "cartas añadidas" if op != "weights" else "pools igualados"
+    what = msg("drops.apply_equalize_1") if op != "weights" else msg("drops.apply_equalize_2")
     return undo, touched, f"{plan.title}: {touched} {what} ({plan.scope})."
 
 
@@ -218,13 +215,13 @@ def assign_card(duelist, pool_name: str, card_text: str, weight_text: str) -> Dr
                 cid = i
                 break
     if not cid:
-        return DropEdit(False, Issue("drops.card_not_found", {"query": txt}, f"No se encontró ninguna carta con '{txt}'."))
+        return DropEdit(False, Issue("drops.card_not_found", {"query": txt}))
     try:
         w = max(1, min(POOL_TARGET_SUM, int(weight_text.strip())))
     except ValueError:
-        return DropEdit(False, Issue("drops.weight_not_integer_simple", {}, "El peso debe ser un número entero."))
+        return DropEdit(False, Issue("drops.weight_not_integer_simple", {}))
     duelist.set_card_weight(pool_name, cid, w)
-    return DropEdit(True, None, f"Carta #{cid:03d} agregada al drop de {duelist.name} [{pool_name}] con peso {w}.",
+    return DropEdit(True, None, msg("drops.assign_card", cid=cid, name=duelist.name, pool_name=pool_name, w=w),
                     card_id=cid, weight=w)
 
 
@@ -246,7 +243,7 @@ class ReverseResult:
 def reverse_search(drop_db, query: str, rank_filter: str) -> ReverseResult:
     query = query.strip().lower()
     if not query:
-        return ReverseResult([], "Coincidencias: 0")
+        return ReverseResult([], msg("drops.reverse_search_1"))
     matched = []
     if query.isdigit():
         val = int(query)
@@ -268,7 +265,7 @@ def reverse_search(drop_db, query: str, rank_filter: str) -> ReverseResult:
                              f"{r['weight']} / {POOL_TARGET_SUM}", f"{r['percentage']:.2f} %",
                              f"#{r['card_id']:03d} {r['card_name']}", RANK_INFO[r["pool_name"]]["title"]))
             for idx, r in enumerate(results[:200])]
-    return ReverseResult(rows, f"Coincidencias: {len(results)}")
+    return ReverseResult(rows, msg("drops.reverse_search_2", count=len(results)))
 
 
 REVERSE_POOL_MAP = {"S/A POW": "SA-POW", "B/C/D": "BCD", "S/A TEC": "SA-TEC"}
@@ -282,7 +279,7 @@ def buy_status(card_db, card) -> str:
     if card is None or card_db.get(card.card_id) is None:
         return "—"
     if str(card.password).lower() == NO_PASSWORD:
-        return "No (sin password)"
+        return msg("drops.buy_status")
     if card.star_cost >= 999999:
         return "No (999.999)"
     return "Sí"
@@ -307,7 +304,7 @@ def missing_table(drop_db, card_db, fusion_db, query: str, type_filter: str, buy
     rows = []
     for cid in missing:
         card = card_db.get(cid)
-        name = card.name if card else CARD_NAMES.get(cid, f"Carta #{cid:03d}")
+        name = card.name if card else CARD_NAMES.get(cid, msg("cards.fallback_name", cid=cid))
         if query and query not in name.lower() and query not in str(cid):
             continue
         c_type = card.type_name if card else "—"
@@ -322,7 +319,7 @@ def missing_table(drop_db, card_db, fusion_db, query: str, type_filter: str, buy
         cost = f"{card.star_cost:,}".replace(",", ".") if card else "—"
         fus = ("Sí" if cid in fusion_results else "No") if fusion_results else "—"
         rows.append(MissingRow(cid, (f"#{cid:03d}", name, c_type, stats, cost, buy, fus)))
-    return MissingTable(rows, f"Cartas sin drop: {len(missing)} (mostradas: {len(rows)})")
+    return MissingTable(rows, msg("drops.missing_table", count=len(missing), shown=len(rows)))
 
 
 def parse_missing_weight(text: str) -> Optional[int]:
@@ -337,9 +334,9 @@ def parse_missing_weight(text: str) -> Optional[int]:
 
 def missing_preview(cards: Sequence[int], duelists: Sequence[Any], pools: Sequence[str], w: Optional[int]) -> str:
     if w is None:
-        return f"Peso inválido: usa un entero entre 1 y {POOL_TARGET_SUM}."
+        return msg("drops.missing_preview_1", target=POOL_TARGET_SUM)
     if not cards or not duelists or not pools:
-        return "Elige cartas (tabla), duelistas y al menos un pool."
+        return msg("drops.missing_preview_2")
     k = len(cards)
     add_total = k * w
     min_factor, n_pools, not_2048, overflow = 1.0, 0, 0, 0
@@ -354,27 +351,24 @@ def missing_preview(cards: Sequence[int], duelists: Sequence[Any], pools: Sequen
                 overflow += 1
             if cur > 0:
                 min_factor = min(min_factor, max(0.0, (POOL_TARGET_SUM - add_total) / float(cur)))
-    txt = (f"{k} carta(s) × {w} = +{add_total} en {n_pools} pool(s). "
-           f"Cada pool queda en {POOL_TARGET_SUM} / {POOL_TARGET_SUM}; "
-           f"el resto de sus cartas se reduce hasta ×{min_factor:.2f} (proporcional).")
+    txt = (msg("drops.missing_preview_3", count=k, w=w, add_total=add_total, n_pools=n_pools, target=POOL_TARGET_SUM, min_factor=min_factor))
     if not_2048:
-        txt += f"\n{not_2048} pool(s) hoy no suman 2048: se ajustarán igual."
+        txt += msg("drops.missing_preview_4", not_2048=not_2048)
     if overflow:
-        txt += f"\n⚠ En {overflow} pool(s) el peso pedido no cabe y se recortará."
+        txt += msg("drops.missing_preview_5", overflow=overflow)
     return txt
 
 
 def missing_add_problem(cards, duelists, pools, w) -> Optional[Tuple[str, Issue]]:
     """('error'|'info', Issue) si falta algo para añadir; None si se puede."""
     if w is None:
-        return "error", Issue("drops.missing_weight", {"max": POOL_TARGET_SUM},
-                              f"El peso debe ser un entero entre 1 y {POOL_TARGET_SUM}.")
+        return "error", Issue("drops.missing_weight", {"max": POOL_TARGET_SUM})
     if not cards:
-        return "info", Issue("drops.missing_no_cards", {}, "Selecciona al menos una carta en la tabla.")
+        return "info", Issue("drops.missing_no_cards", {})
     if not duelists:
-        return "info", Issue("drops.missing_no_duelists", {}, "Selecciona al menos un duelista.")
+        return "info", Issue("drops.missing_no_duelists", {})
     if not pools:
-        return "info", Issue("drops.missing_no_pools", {}, "Marca al menos un pool (SA-POW, BCD, SA-TEC).")
+        return "info", Issue("drops.missing_no_pools", {})
     return None
 
 
@@ -386,9 +380,8 @@ def missing_add(cards, duelists, pools, w) -> Tuple[Dict, int, str]:
         for p in pools:
             added += d.add_cards_scaled(p, {c: w for c in cards})
     names = ", ".join(f"#{c:03d} {get_card_name(c)}" for c in cards[:4]) + ("…" if len(cards) > 4 else "")
-    msg = (f"Cartas ausentes: {len(cards)} carta(s) [{names}] añadidas a {len(duelists)} duelista(s) × "
-           f"{len(pools)} pool(s) con peso {w} ({added} entradas). Pools renormalizados a 2048.")
-    return undo, added, msg
+    message = (msg("drops.missing_add", cards=len(cards), names=names, duelists=len(duelists), pools=len(pools), w=w, added=added))
+    return undo, added, message
 
 
 # ----------------------------------------------------------------------
@@ -404,7 +397,7 @@ def import_drops_from_mod(drop_db, path: str) -> int:
         elif "WA_MRG.MRG" in k.upper():
             wa_k = k
     if not wa_k:
-        raise ValueError("No se encontró DATA/WA_MRG.MRG en el mod.")
+        raise ValueError(msg("drops.import_drops_from_mod"))
     mod_wa = mod_disc.extract_file(wa_k)
     mod_exe = mod_disc.extract_file(slus_k) if slus_k else None
     return drop_db.import_from_mod(mod_wa, mod_exe, include_deck=False)

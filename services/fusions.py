@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from services.cards import Issue, card_display_name, resolve_card_input
+from services.i18n import msg
 
 INITIAL_ROWS_LIMIT = 2000   # la tabla inicial muestra hasta 2001 filas (corta al pasar de 2000)
 FILTER_ROWS_LIMIT = 500
@@ -67,40 +68,38 @@ def create_fusion(fusion_db, card_db, text_a: str, text_b: str, text_res: str) -
     cid_b = resolve_card_input(card_db, text_b)
     cid_res = resolve_card_input(card_db, text_res)
     if not cid_a:
-        return FusionChange(False, Issue("fusion.material_a_invalid", {}, "Material A no es una carta válida."))
+        return FusionChange(False, Issue("fusion.material_a_invalid", {}))
     if not cid_b:
-        return FusionChange(False, Issue("fusion.material_b_invalid", {}, "Material B no es una carta válida."))
+        return FusionChange(False, Issue("fusion.material_b_invalid", {}))
     if not cid_res:
-        return FusionChange(False, Issue("fusion.result_invalid", {}, "Carta Resultado no es una carta válida."))
+        return FusionChange(False, Issue("fusion.result_invalid", {}))
     if not fusion_db.add_fusion(cid_a, cid_b, cid_res):
-        return FusionChange(False, Issue("fusion.add_failed", {}, "No se pudo agregar la fusión al archivo de datos."))
+        return FusionChange(False, Issue("fusion.add_failed", {}))
     row = _row(card_db, cid_a, cid_b, cid_res)
     return FusionChange(
         True, None, row,
-        f"Fusión agregada: #{cid_a:03d} + #{cid_b:03d} ➔ #{cid_res:03d} ({row.name_r})",
-        f"¡Receta creada con éxito!\n\n{row.name_a} + {row.name_b} ➔ {row.name_r}\n\nSe sincronizará en las 7 arenas al compilar.")
+        msg("fusions.create_fusion_1", cid_a=cid_a, cid_b=cid_b, cid_res=cid_res, name_r=row.name_r),
+        msg("fusions.create_fusion_2", name_a=row.name_a, name_b=row.name_b, name_r=row.name_r))
 
 
 def change_result(fusion_db, card_db, cid_a: int, cid_b: int, text_res: str) -> FusionChange:
     new_cid = resolve_card_input(card_db, text_res)
     if not new_cid:
-        return FusionChange(False, Issue("fusion.result_not_valid", {}, "Carta de resultado no válida."))
+        return FusionChange(False, Issue("fusion.result_not_valid", {}))
     fusion_db.modify_fusion(cid_a, cid_b, new_cid)
     row = _row(card_db, cid_a, cid_b, new_cid)
     return FusionChange(
         True, None, row,
-        f"Fusión modificada: #{cid_a:03d} + #{cid_b:03d} ➔ #{new_cid:03d} ({row.name_r})",
-        f"¡Resultado actualizado con éxito!\n\n{row.name_a} + {row.name_b} ➔ {row.name_r}")
+        msg("fusions.change_result_1", cid_a=cid_a, cid_b=cid_b, new_cid=new_cid, name_r=row.name_r),
+        msg("fusions.change_result_2", name_a=row.name_a, name_b=row.name_b, name_r=row.name_r))
 
 
 def delete_fusion(fusion_db, card_db, cid_a: int, cid_b: int) -> FusionChange:
     name_a, name_b = card_display_name(card_db, cid_a), card_display_name(card_db, cid_b)
     if not fusion_db.delete_fusion(cid_a, cid_b):
         return FusionChange(False)
-    return FusionChange(True, None, None, f"Fusión eliminada: #{cid_a:03d} {name_a} + #{cid_b:03d} {name_b}")
+    return FusionChange(True, None, None, msg("fusions.delete_fusion", cid_a=cid_a, name_a=name_a, cid_b=cid_b, name_b=name_b))
 
 
 def delete_confirm_text(card_db, cid_a: int, cid_b: int) -> str:
-    return (f"¿Estás seguro de que deseas eliminar la receta de fusión:\n\n"
-            f"#{cid_a:03d} {card_display_name(card_db, cid_a)}  +  #{cid_b:03d} {card_display_name(card_db, cid_b)}?\n\n"
-            f"Esta receta dejará de funcionar en las 7 arenas del juego.")
+    return (msg("fusions.delete_confirm_text", cid_a=cid_a, name_a=card_display_name(card_db, cid_a), cid_b=cid_b, name_b=card_display_name(card_db, cid_b)))

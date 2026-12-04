@@ -20,6 +20,7 @@ from core.fusions import FusionDatabase
 from core.gte_tables import atan_table_diff_bytes, atan_table_is_vanilla
 from core.starter_deck import StarterDeckDatabase
 from core.validation import ExportIssue, collect_export_errors
+from services.i18n import msg
 
 
 @dataclass
@@ -96,7 +97,7 @@ class SuiteSession:
     def load_base(self, path: str, log_cb: Optional[Callable[[str], None]] = None) -> LoadBaseResult:
         """Carga la ISO base en los bancos y toma el snapshot de referencia del changelog."""
         if log_cb:
-            log_cb(f"Abriendo imagen de disco: {path}")
+            log_cb(msg("session.load_base", path=path))
         iso = PS1DiscImage(path)
         slus_key, wa_key = locate_exe_wa(iso)
         exe_bytes = iso.extract_file(slus_key)
@@ -175,7 +176,7 @@ class SuiteSession:
             starter_deck_db=self.starter_deck_db, drop_multiplier=self.engine_multiplier(),
             allow_8bit_drops=bool(self.options.allow_8bit)))
         if self.starchip_bonus_value() is None:
-            errors.append(ExportIssue("Zona de Peligro", "El bono de starchips debe ser un entero entre 0 y 32767."))
+            errors.append(ExportIssue(msg("session.section_danger"), msg("session.starchip_bonus_range")))
         return errors
 
     def check_export(self) -> List[ExportIssue]:
@@ -185,7 +186,7 @@ class SuiteSession:
         try:
             return self.collect_export_errors()
         except Exception as exc:
-            return [ExportIssue("Validación", f"Error al validar: {exc}")]
+            return [ExportIssue(msg("session.section_validation"), msg("session.validate_error", exc=exc))]
 
     # ------------------------------------------------------------------
     # Compilación
@@ -209,7 +210,7 @@ class SuiteSession:
     def compose_build_notes(user_notes: str, restore_events: List[str]) -> str:
         notes = user_notes or ""
         if restore_events:
-            ev = "Restauraciones manuales a los valores de la ISO original:\n" + "\n".join(f"- {e}" for e in restore_events)
+            ev = msg("session.compose_build_notes", events="\n".join(f"- {e}" for e in restore_events))
             notes = (notes + "\n\n" + ev) if notes else ev
         return notes
 

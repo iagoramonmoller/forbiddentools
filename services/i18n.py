@@ -84,3 +84,27 @@ def t(key: str, **params) -> str:
     if not text:
         return key
     return text.format(**params) if params or "{" in text else text
+
+
+class Msg(str):
+    """Texto ya traducido que además recuerda su ``code`` y ``params``.
+
+    Es un ``str`` de verdad (se puede mostrar, comparar y concatenar sin cambios), así que la GUI actual no nota
+    la diferencia; una UI nueva puede leer ``.code`` / ``.params`` y traducir por su cuenta."""
+    code: str
+    params: dict
+
+    def __new__(cls, code: str = "", params: Optional[dict] = None):
+        params = dict(params or {})
+        self = super().__new__(cls, t(code, **params))
+        self.code = code
+        self.params = params
+        return self
+
+    def __reduce__(self):
+        return (Msg, (self.code, self.params))
+
+
+def msg(key: str, **params) -> Msg:
+    """Como ``t`` pero devuelve un ``Msg`` (``str`` con código y parámetros)."""
+    return Msg(key, params)

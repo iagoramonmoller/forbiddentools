@@ -2387,14 +2387,14 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         msg = starter_svc.normalize(self.starter_deck_db, self._parse_selected_pool_filter())
         self._refresh_starter_deck_table()
         self.status_var.set(msg)
-        messagebox.showinfo("Normalización Exitosa", f"{msg}{starter_svc.NORMALIZE_OK_SUFFIX}")
+        messagebox.showinfo("Normalización Exitosa", f"{msg}{starter_svc.normalize_ok_suffix()}")
 
     def _on_reset_starter_deck(self):
-        if messagebox.askyesno("Confirmar restablecimiento", starter_svc.RESET_CONFIRM_TEXT):
+        if messagebox.askyesno("Confirmar restablecimiento", starter_svc.reset_confirm_text()):
             starter_svc.reset_to_vanilla(self.starter_deck_db)
             self._refresh_starter_deck_table()
-            self.status_var.set(starter_svc.RESET_DONE_STATUS)
-            messagebox.showinfo("Restablecido", starter_svc.RESET_DONE_TEXT)
+            self.status_var.set(starter_svc.reset_done_status())
+            messagebox.showinfo("Restablecido", starter_svc.reset_done_text())
 
     def _on_quick_add_starter_card(self):
         query = self.quick_add_starter_var.get().strip()

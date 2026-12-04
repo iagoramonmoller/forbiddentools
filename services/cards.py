@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from core.card_data import GUARDIAN_STARS
 from core.validation import (DESC_MAX_LETTERS, NAME_MAX_LETTERS, password_problem, text_letters,
                              unsupported_chars)
+from services.i18n import msg, t
 
 ATK_DEF_MAX = 5110
 COST_MAX = 999999
@@ -17,9 +18,14 @@ COST_MAX = 999999
 
 @dataclass
 class Issue:
+    """Problema con código de catálogo (``code`` = clave de locales/*.json) y parámetros nombrados."""
     code: str
     params: Dict[str, Any]
-    text: str          # texto español ya renderizado (el que mostraba la GUI)
+
+    @property
+    def text(self) -> str:
+        """Texto en el idioma activo (en español, el mismo que mostraba la GUI antes de los catálogos)."""
+        return t(self.code, **self.params)
 
     def __str__(self):
         return self.text
@@ -43,43 +49,37 @@ def card_form_problems(card_db, card, form: CardFormValues) -> List[Issue]:
         return out
     for label, raw in (("ATK", form.atk.strip()), ("DEF", form.def_.strip())):
         if not raw.isdigit():
-            out.append(Issue("card.stat_not_integer", {"label": label}, f"{label} debe ser un número entero"))
+            out.append(Issue("card.stat_not_integer", {"label": label}))
         elif int(raw) > ATK_DEF_MAX or int(raw) % 10:
-            out.append(Issue("card.stat_range", {"label": label, "value": raw},
-                             f"{label} {raw}: 0-5110 y múltiplo de 10"))
+            out.append(Issue("card.stat_range", {"label": label, "value": raw}))
     raw_cost = form.cost.strip().replace(",", "")
     if not raw_cost.isdigit() or int(raw_cost) > COST_MAX:
-        out.append(Issue("card.cost_range", {}, "el coste debe ser un entero entre 0 y 999999"))
+        out.append(Issue("card.cost_range", {}))
     pwd = form.password.strip()
     pp = password_problem(pwd)
     if pp:
-        out.append(Issue("card.password_invalid", {"password": pwd}, pp))
+        out.append(Issue("card.password_invalid", {"problem": pp}))
     else:
         others = [oid for oid, oc in card_db.cards.items() if oid != card.card_id and oc.password == pwd]
         if others and pwd not in ("fffffffe", "00000000"):
-            out.append(Issue("card.password_duplicate", {"password": pwd, "card_id": others[0]},
-                             f"la contraseña {pwd} ya la tiene la carta #{others[0]:03d}"))
+            out.append(Issue("card.password_duplicate", {"password": pwd, "card_id": others[0]}))
     name = form.name.strip()
     if not name:
-        out.append(Issue("card.name_empty", {}, "el nombre no puede estar vacío"))
+        out.append(Issue("card.name_empty", {}))
     else:
         bad = unsupported_chars(name)
         if bad:
-            out.append(Issue("card.name_bad_chars", {"chars": list(bad[:5])},
-                             "el nombre tiene caracteres que el juego no puede mostrar: " + " ".join(repr(b) for b in bad[:5])))
+            out.append(Issue("card.name_bad_chars", {"chars_text": " ".join(repr(b) for b in bad[:5])}))
         if text_letters(name) > NAME_MAX_LETTERS:
-            out.append(Issue("card.name_too_long", {"letters": text_letters(name), "max": NAME_MAX_LETTERS},
-                             f"el nombre tiene {text_letters(name)} letras (máximo {NAME_MAX_LETTERS})"))
+            out.append(Issue("card.name_too_long", {"letters": text_letters(name), "max": NAME_MAX_LETTERS}))
     if form.description is not None:
         desc = form.description.strip()
         dn = text_letters(desc)
         if dn > DESC_MAX_LETTERS:
-            out.append(Issue("card.desc_too_long", {"letters": dn, "max": DESC_MAX_LETTERS},
-                             f"la descripción tiene {dn} letras (máximo {DESC_MAX_LETTERS})"))
+            out.append(Issue("card.desc_too_long", {"letters": dn, "max": DESC_MAX_LETTERS}))
         bad = unsupported_chars(desc, allow_newline_and_tags=True)
         if bad:
-            out.append(Issue("card.desc_bad_chars", {"chars": list(bad[:5])},
-                             "la descripción tiene caracteres que el juego no puede mostrar: " + " ".join(repr(b) for b in bad[:5])))
+            out.append(Issue("card.desc_bad_chars", {"chars_text": " ".join(repr(b) for b in bad[:5])}))
     return out
 
 
@@ -148,9 +148,8 @@ def apply_bulk_edit(card_db, ids: Sequence[int], ops: Dict[str, Tuple[int, Any]]
 
 
 def bulk_edit_log_line(ids: Sequence[int], ops: Dict[str, Any], changed: int) -> str:
-    return (f"Edición en lote: {changed}/{len(ids)} carta(s) modificadas "
-            f"({', '.join(sorted(ops))}); IDs: {', '.join(str(i) for i in ids[:30])}"
-            + (" …" if len(ids) > 30 else ""))
+    return msg("cards.bulk_edit_log_line", changed=changed, total=len(ids), fields=', '.join(sorted(ops)),
+               ids=', '.join(str(i) for i in ids[:30]), more=msg("cards.bulk_edit_more") if len(ids) > 30 else "")
 
 
 @dataclass
@@ -187,13 +186,12 @@ def check_text_capacity(card_db) -> TextCapacity:
     try:
         issues = card_db.check_text_capacity()
     except Exception as exc:
-        return TextCapacity("error", f"No se pudo comprobar el espacio de textos: {exc}")
+        return TextCapacity("error", msg("cards.textcap_error", exc=exc))
     if issues:
-        msg = ("⚠ " + " | ".join(i["msg"] for i in issues[:3]) +
-               (f" (+{len(issues) - 3} más)" if len(issues) > 3 else "") +
-               " Acorta los textos antes de compilar.")
-        return TextCapacity("issues", msg, list(issues))
-    return TextCapacity("ok", "Espacio de textos del SLUS: OK")
+        message = msg("cards.textcap_issues", summary=" | ".join(i["msg"] for i in issues[:3]),
+                      more=msg("cards.textcap_more", n=len(issues) - 3) if len(issues) > 3 else "")
+        return TextCapacity("issues", message, list(issues))
+    return TextCapacity("ok", msg("cards.textcap_ok"))
 
 
 # ----------------------------------------------------------------------
@@ -205,7 +203,7 @@ def card_display_name(card_db, cid: int) -> str:
     c = card_db.get(cid)
     if c and c.name:
         return c.name
-    return CARD_NAMES.get(cid, f"Carta #{cid:03d}")
+    return CARD_NAMES.get(cid, msg("cards.fallback_name", cid=cid))
 
 
 def resolve_card_input(card_db, text: str) -> Optional[int]:
@@ -240,4 +238,4 @@ def card_object(card_db, cid: int):
     c = card_db.get(cid)
     if c:
         return c
-    return Card(card_id=cid, name=CARD_NAMES.get(cid, f"Carta #{cid:03d}"))
+    return Card(card_id=cid, name=CARD_NAMES.get(cid, msg("cards.fallback_name", cid=cid)))

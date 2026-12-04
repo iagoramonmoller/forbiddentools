@@ -6,6 +6,7 @@ from core.card_data import get_card_name
 from core.cdrom import PS1DiscImage
 from core.drops import DECK_POOL_NAME, POOL_TARGET_SUM
 from services.cards import Issue, card_display_name
+from services.i18n import msg
 
 FUSION_ROWS_SHOWN = 250
 FILTER_BOTH = "Ambos materiales en Mazo (Invocables)"
@@ -43,10 +44,10 @@ def pool_view(drop_db, duelist_id: int, query: str) -> Optional[PoolView]:
     pool_sum = duelist_drops.get_pool_sum(DECK_POOL_NAME)
     rows = [PoolRow(cid, name, weight, pct) for cid, name, weight, pct in active
             if not (query and (query not in name.lower() and query not in str(cid)))]
-    note = f"{len(active)} cartas distintas en el pool Deck de {duelist_drops.name}."
+    note = msg("opponents.pool_view_1", count=len(active), name=duelist_drops.name)
     if not getattr(drop_db, "layout_verified", True):
-        note += "  ⚠ Layout no verificado (ver registro)."
-    return PoolView(rows, pool_sum, f"Suma: {pool_sum} / {POOL_TARGET_SUM}", note)
+        note += msg("opponents.pool_view_2")
+    return PoolView(rows, pool_sum, msg("opponents.pool_view_3", pool_sum=pool_sum, target=POOL_TARGET_SUM), note)
 
 
 def top_deck_card(drop_db, duelist_id: int) -> Optional[int]:
@@ -64,9 +65,9 @@ def parse_pool_card_id(text: str) -> Tuple[Optional[int], Optional[Issue]]:
     try:
         cid = int(text.strip())
     except ValueError:
-        return None, Issue("opp.card_id_not_number", {}, "El ID de carta debe ser un número entre 1 y 722.")
+        return None, Issue("opp.card_id_not_number", {})
     if not (1 <= cid <= 722):
-        return None, Issue("opp.card_id_range", {}, "El ID de carta debe estar entre 1 y 722.")
+        return None, Issue("opp.card_id_range", {})
     return cid, None
 
 
@@ -81,21 +82,20 @@ def set_pool_weight(duelist, cid: int, weight_text: str) -> PoolEdit:
     try:
         w = max(0, min(POOL_TARGET_SUM, int(weight_text.strip())))
     except ValueError:
-        return PoolEdit(False, Issue("opp.weight_invalid", {"max": POOL_TARGET_SUM},
-                                     f"El peso debe ser un entero entre 0 y {POOL_TARGET_SUM}."))
+        return PoolEdit(False, Issue("opp.weight_invalid", {"max": POOL_TARGET_SUM}))
     duelist.set_card_weight(DECK_POOL_NAME, cid, w)
-    return PoolEdit(True, None, f"Deck de {duelist.name}: #{cid:03d} {get_card_name(cid)} = {w}/2048 (suma {duelist.get_pool_sum(DECK_POOL_NAME)}).")
+    return PoolEdit(True, None, msg("opponents.set_pool_weight", name=duelist.name, cid=cid, card_name=get_card_name(cid), w=w, pool_sum=duelist.get_pool_sum(DECK_POOL_NAME)))
 
 
 def remove_from_pool(duelist, cid: int) -> PoolEdit:
     duelist.set_card_weight(DECK_POOL_NAME, cid, 0)
-    return PoolEdit(True, None, f"Deck de {duelist.name}: #{cid:03d} {get_card_name(cid)} quitada (suma {duelist.get_pool_sum(DECK_POOL_NAME)}).")
+    return PoolEdit(True, None, msg("opponents.remove_from_pool", name=duelist.name, cid=cid, card_name=get_card_name(cid), pool_sum=duelist.get_pool_sum(DECK_POOL_NAME)))
 
 
 def normalize_pool(duelist) -> PoolEdit:
     if duelist.normalize_pool(DECK_POOL_NAME):
-        return PoolEdit(True, None, f"Deck de {duelist.name} normalizado: suma exactamente 2048.")
-    return PoolEdit(False, Issue("opp.pool_empty", {}, "No se pudo normalizar: el pool Deck está vacío."))
+        return PoolEdit(True, None, msg("opponents.normalize_pool", name=duelist.name))
+    return PoolEdit(False, Issue("opp.pool_empty", {}))
 
 
 # ----------------------------------------------------------------------
@@ -162,7 +162,7 @@ def cpu_fusions(fusion_db, card_db, drop_db, duelist_id: int, mode: str = FILTER
         count += 1
         if count <= FUSION_ROWS_SHOWN:
             rows.append(CpuFusionRow(idx, ca, cb, cc, atk, name_a, name_b, name_c))
-    return CpuFusionView(rows, count, f"{count} fusiones ({min(count, FUSION_ROWS_SHOWN)} mostradas)")
+    return CpuFusionView(rows, count, msg("opponents.cpu_fusions", count=count, shown=min(count, FUSION_ROWS_SHOWN)))
 
 
 # ----------------------------------------------------------------------
@@ -179,7 +179,7 @@ def import_decks_from_mod(drop_db, path: str) -> int:
         elif "WA_MRG.MRG" in k.upper():
             wa_key = k
     if not slus_key or not wa_key:
-        raise ValueError("No se encontraron SLUS o WA_MRG.MRG en el mod.")
+        raise ValueError(msg("opponents.import_decks_from_mod"))
     mod_exe = mod_disc.extract_file(slus_key)
     mod_wa = mod_disc.extract_file(wa_key)
     return drop_db.import_deck_from_mod(mod_wa, mod_exe)

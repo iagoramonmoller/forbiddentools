@@ -9,6 +9,7 @@ from typing import Any, List, Optional, Tuple
 from core.card_data import CARD_TYPES
 from core.cdrom import PS1DiscImage
 from services.cards import Issue, card_display_name, card_object
+from services.i18n import msg
 
 POOL_OPTIONS = [
     "Pool 0: Monstruos Menores (16 cartas)",
@@ -87,10 +88,10 @@ def starter_table(db, card_db, pool_filter: Optional[int], query: str) -> Starte
             f"{item['expected_copies']:.2f}")))
     if pool_filter is not None and pool_filter < len(db.pools):
         p_obj = db.pools[pool_filter]
-        sum_text = f"Pool {pool_filter} Suma: {p_obj.total_weight}/2048 (Tiros: {p_obj.draws})"
+        sum_text = msg("starter.starter_table_1", pool_filter=pool_filter, total_weight=p_obj.total_weight, draws=p_obj.draws)
     else:
-        sum_text = "7 Pools Activos (40 cartas mazo)"
-    return StarterTable(rows, sum_text, f"Cartas en vista: {len(rows)}")
+        sum_text = msg("starter.starter_table_2")
+    return StarterTable(rows, sum_text, msg("starter.starter_table_3", shown=len(rows)))
 
 
 # ----------------------------------------------------------------------
@@ -115,7 +116,7 @@ def selected_card(db, cid: int, pool_filter: Optional[int]) -> SelectedCard:
     pool_pct = db.get_card_percentage(cid, pool_index=pool_idx)
     deck_prob = db.get_authentic_probability_in_deck(cid)
     expected = db.get_authentic_expected_copies(cid)
-    return SelectedCard(pool_idx, pool_text, weight, f"{pool_pct:.3f} %", f"{deck_prob:.2f} %", f"{expected:.2f} copias")
+    return SelectedCard(pool_idx, pool_text, weight, f"{pool_pct:.3f} %", f"{deck_prob:.2f} %", msg("starter.selected_card", expected=expected))
 
 
 @dataclass
@@ -140,7 +141,7 @@ def pool_prob(db, weight: int, p_idx: int) -> PoolProb:
 def prob_label_texts(db, weight: int, pool_text: str) -> Tuple[str, str, str]:
     """(pool %, prob. en mazo, copias esperadas) para las etiquetas del inspector."""
     pp = pool_prob(db, weight, parse_pool_index(pool_text))
-    return f"{pp.pool_pct:.3f} %", f"{pp.deck_prob:.2f} %", f"{pp.expected:.2f} copias"
+    return f"{pp.pool_pct:.3f} %", f"{pp.deck_prob:.2f} %", msg("starter.selected_card", expected=pp.expected)
 
 
 def clamp_typed_weight(text: str) -> Optional[int]:
@@ -161,32 +162,42 @@ def weight_in_pool(db, cid: int, pool_text: str) -> int:
 def save_weight(db, card_db, cid: int, pool_text: str, weight_text: str) -> Result:
     new_weight = clamp_typed_weight(weight_text)
     if new_weight is None:
-        return Result(False, Issue("starter.weight_invalid", {}, "El peso debe ser un número entero entre 0 y 2048."))
+        return Result(False, Issue("starter.weight_invalid", {}))
     p_idx = parse_pool_index(pool_text)
     db.set_pool_card_weight(p_idx, cid, new_weight)
-    return Result(True, None, f"Peso actualizado para #{cid:03d} {card_display_name(card_db, cid)} en Pool {p_idx}: {new_weight} / 2048.",
+    return Result(True, None, msg("starter.save_weight", cid=cid, name=card_display_name(card_db, cid), p_idx=p_idx, new_weight=new_weight),
                   card_id=cid, pool_index=p_idx, weight=new_weight)
 
 
 def remove_confirm_text(card_db, cid: int, pool_text: str) -> str:
-    return f"¿Deseas quitar a #{cid:03d} {card_display_name(card_db, cid)} de Pool {parse_pool_index(pool_text)} (peso 0)?"
+    return msg("starter.remove_confirm_text", cid=cid, name=card_display_name(card_db, cid), pool=parse_pool_index(pool_text))
 
 
 def remove_card(db, card_db, cid: int, pool_text: str) -> str:
     p_idx = parse_pool_index(pool_text)
     db.remove_card(cid, pool_index=p_idx)
-    return f"#{cid:03d} {card_display_name(card_db, cid)} eliminada de Pool {p_idx}."
+    return msg("starter.remove_card", cid=cid, name=card_display_name(card_db, cid), p_idx=p_idx)
 
 
 def normalize(db, pool_filter: Optional[int]) -> str:
     db.normalize(pool_index=pool_filter)
-    return f"Pool {pool_filter} normalizado a 2048." if pool_filter is not None else "Todos los 7 pools normalizados a 2048."
+    return msg("starter.normalize_1", pool_filter=pool_filter) if pool_filter is not None else msg("starter.normalize_2")
 
 
-NORMALIZE_OK_SUFFIX = "\nSuma de pesos verificada en 2048 por pool."
-RESET_CONFIRM_TEXT = "¿Deseas restablecer los 7 pools del mazo inicial a los valores originales de Vanilla?"
-RESET_DONE_STATUS = "Mazo inicial restablecido a Vanilla (7 pools)."
-RESET_DONE_TEXT = "Los 7 pools del mazo inicial han sido restaurados con la distribución original de Yu-Gi-Oh! Forbidden Memories."
+def normalize_ok_suffix() -> str:
+    return msg("starter.normalize_ok_suffix")
+
+
+def reset_confirm_text() -> str:
+    return msg("starter.reset_confirm_text")
+
+
+def reset_done_status() -> str:
+    return msg("starter.reset_done_status")
+
+
+def reset_done_text() -> str:
+    return msg("starter.reset_done_text")
 
 
 def reset_to_vanilla(db) -> None:
@@ -194,7 +205,7 @@ def reset_to_vanilla(db) -> None:
 
 
 def not_found_text(query: str) -> str:
-    return f"No se encontró ninguna carta que coincida con '{query}'.\nIngresa un número (1-722) o parte del nombre."
+    return msg("starter.not_found_text", query=query)
 
 
 def quick_add(db, card_db, cid: int) -> Result:
@@ -204,7 +215,7 @@ def quick_add(db, card_db, cid: int) -> Result:
     db.set_card_weight(cid, new_weight)
     p_idx = db.route_card_to_pool(cid)
     pw = db.get_pool_weight(cid, p_idx)
-    return Result(True, None, f"#{cid:03d} {cname} asignada a Pool {p_idx} con peso {pw}/2048 ({new_weight} slots).",
+    return Result(True, None, msg("starter.quick_add", cid=cid, cname=cname, p_idx=p_idx, pw=pw, new_weight=new_weight),
                   card_id=cid, pool_index=p_idx, weight=new_weight)
 
 
@@ -231,15 +242,15 @@ def prompt_info(db, card_db, cid: int, pool_filter: Optional[int]) -> PromptInfo
     curr_w = db.get_pool_weight(cid, pool_idx)
     curr_pct = db.get_card_percentage(cid, pool_index=pool_idx)
     if card:
-        tname = CARD_TYPES[card.type_id] if card.type_id < len(CARD_TYPES) else "Monstruo"
+        tname = CARD_TYPES[card.type_id] if card.type_id < len(CARD_TYPES) else msg("starter.type_fallback")
         if card.type_id < 20:
-            details = f"Tipo: {tname} | ATK: {card.atk} / DEF: {card.def_} | GS1: {card.gs1_name}"
+            details = msg("starter.prompt_info_1", tname=tname, atk=card.atk, def_=card.def_, gs1_name=card.gs1_name)
         else:
-            details = f"Tipo: {tname} | Magia / Trampa / Ritual"
+            details = msg("starter.prompt_info_2", tname=tname)
     else:
-        details = "Carta Yu-Gi-Oh! Forbidden Memories"
-    status = (f"✔ Ya en Pool {pool_idx} con peso {curr_w}/2048 ({curr_pct:.2f}%)" if curr_w > 0
-              else "⚪ No incluida actualmente en este pool (0 peso)")
+        details = msg("starter.prompt_info_3")
+    status = (msg("starter.prompt_info_4", pool_idx=pool_idx, curr_w=curr_w, curr_pct=curr_pct) if curr_w > 0
+              else msg("starter.prompt_info_5"))
     return PromptInfo(cname, pool_idx, curr_w, details, status, curr_w > 0, curr_w if curr_w > 0 else 48)
 
 
@@ -247,8 +258,8 @@ def prompt_pool_status(db, cid: int, p_idx: int) -> Tuple[int, str, bool]:
     """(peso actual, texto de estado, ¿ya incluida?) al cambiar de pool en el diálogo."""
     w = db.get_pool_weight(cid, p_idx)
     if w > 0:
-        return w, f"✔ Ya en Pool {p_idx} con peso {w}/2048 ({(w/2048.0)*100:.2f}%)", True
-    return w, f"⚪ No incluida actualmente en Pool {p_idx} (0 peso)", False
+        return w, msg("starter.prompt_pool_status_1", p_idx=p_idx, w=w, pct=(w/2048.0)*100), True
+    return w, msg("starter.prompt_pool_status_2", p_idx=p_idx), False
 
 
 def prompt_clamp(text: str) -> Optional[int]:
@@ -264,9 +275,9 @@ def prompt_clamp(text: str) -> Optional[int]:
 
 def prompt_stats_texts(db, val: int, p_idx: int) -> Tuple[str, str, str]:
     pp = pool_prob(db, val, p_idx)
-    return (f"• Probabilidad por tiro en {pp.pool_name} ({pp.draws} tiros): {val}/2048 ({pp.pool_pct:.2f}%)",
-            f"• Probabilidad de tener ≥1 copia en el Mazo Inicial: {pp.deck_prob:.1f}%",
-            f"• Copias promedio esperadas en el mazo: {pp.expected:.2f}")
+    return (msg("starter.prompt_stats_texts_1", pool_name=pp.pool_name, draws=pp.draws, val=val, pool_pct=pp.pool_pct),
+            msg("starter.prompt_stats_texts_2", deck_prob=pp.deck_prob),
+            msg("starter.prompt_stats_texts_3", expected=pp.expected))
 
 
 def prompt_confirm(db, card_db, cid: int, p_idx: int, weight_text: str) -> Result:
@@ -275,17 +286,13 @@ def prompt_confirm(db, card_db, cid: int, p_idx: int, weight_text: str) -> Resul
         if not (1 <= w <= 2048):
             raise ValueError()
     except ValueError:
-        return Result(False, Issue("starter.prompt_weight_invalid", {}, "Por favor ingresa un peso válido entre 1 y 2048."))
+        return Result(False, Issue("starter.prompt_weight_invalid", {}))
     db.set_pool_card_weight(p_idx, cid, w)
     cname = card_display_name(card_db, cid)
     pp = pool_prob(db, w, p_idx)
-    msg = f"#{cid:03d} {cname} asignada a Pool {p_idx} con peso {w}/2048 ({pp.pool_pct:.2f}% tiro, {pp.deck_prob:.1f}% en mazo)."
-    text = (f"¡#{cid:03d} {cname} asignada exitosamente a Pool {p_idx}!\n\n"
-            f"• Peso asignado: {w} / 2048\n"
-            f"• Probabilidad por tiro en pool: {pp.pool_pct:.2f}%\n"
-            f"• Probabilidad en Mazo Inicial (40 cartas): {pp.deck_prob:.1f}%\n\n"
-            f"Al exportar la ROM, el cambio quedará grabado directamente en DATA/WA_MRG.MRG (sector 7983).")
-    return Result(True, None, msg, text, cid, p_idx, w)
+    message = msg("starter.prompt_confirm_1", cid=cid, cname=cname, p_idx=p_idx, w=w, pool_pct=pp.pool_pct, deck_prob=pp.deck_prob)
+    text = (msg("starter.prompt_confirm_2", cid=cid, cname=cname, p_idx=p_idx, w=w, pool_pct=pp.pool_pct, deck_prob=pp.deck_prob))
+    return Result(True, None, message, text, cid, p_idx, w)
 
 
 # ----------------------------------------------------------------------
@@ -317,7 +324,7 @@ def catalog_rows(db, card_db, query: str, type_filter: str) -> List[CatalogRow]:
         if q and (q not in cname.lower() and q not in str(cid) and q not in tname.lower()):
             continue
         cur_w = db.get_weight(cid)
-        rows.append(CatalogRow(cid, _catalog_values(card_db, cid, f"✔ {cur_w} slots" if cur_w > 0 else "—")))
+        rows.append(CatalogRow(cid, _catalog_values(card_db, cid, msg("starter.catalog_rows", cur_w=cur_w) if cur_w > 0 else "—")))
     return rows
 
 
@@ -330,7 +337,7 @@ def catalog_stats_text(text: str) -> Optional[str]:
     p_none = (1.0 - (w / 1024.0)) ** 40 if w < 1024 else 0.0
     deck_prob = max(0.0, min(100.0, (1.0 - p_none) * 100.0))
     expected = 40.0 * (w / 1024.0)
-    return f"Tiro: {pool_pct:.2f}% | Mazo 40: {deck_prob:.1f}% | Copias: {expected:.2f}"
+    return msg("starter.catalog_stats_text", pool_pct=pool_pct, deck_prob=deck_prob, expected=expected)
 
 
 @dataclass
@@ -344,8 +351,8 @@ class CatalogSelection:
 def catalog_selection(db, cid: int) -> CatalogSelection:
     cur_w = db.get_weight(cid)
     if cur_w > 0:
-        return CatalogSelection(cur_w, f"En Pool Actual: {cur_w} slots ({(cur_w / 1024.0) * 100.0:.2f}%)", str(cur_w), False)
-    return CatalogSelection(0, "En Pool Actual: No incluida (0 slots)", None, True)
+        return CatalogSelection(cur_w, msg("starter.catalog_selection_1", cur_w=cur_w, pct=(cur_w / 1024.0) * 100.0), str(cur_w), False)
+    return CatalogSelection(0, msg("starter.catalog_selection_2"), None, True)
 
 
 @dataclass
@@ -361,17 +368,17 @@ def catalog_apply(db, card_db, cid: int, weight_text: str) -> CatalogApply:
     try:
         w = max(0, min(2048, int(weight_text.strip())))
     except ValueError:
-        return CatalogApply(False, Issue("starter.catalog_weight_invalid", {}, "El peso debe ser un número entero entre 0 y 2048."))
+        return CatalogApply(False, Issue("starter.catalog_weight_invalid", {}))
     db.set_card_weight(cid, w)
     cname = card_display_name(card_db, cid)
-    row = _catalog_values(card_db, cid, f"✔ {w} peso" if w > 0 else "—")
+    row = _catalog_values(card_db, cid, msg("starter.catalog_apply_1", w=w) if w > 0 else "—")
     if w > 0:
-        status = f"En Pool Actual: {w}/2048 ({(w / 2048.0) * 100.0:.2f}%)"
-        msg = f"#{cid:03d} {cname} agregada/actualizada con peso {w}/2048 en el Mazo Inicial."
+        status = msg("starter.catalog_apply_2", w=w, pct=(w / 2048.0) * 100.0)
+        message = msg("starter.catalog_apply_3", cid=cid, cname=cname, w=w)
     else:
-        status = "En Pool Actual: No incluida (0 peso)"
-        msg = f"#{cid:03d} {cname} retirada del Mazo Inicial (0 peso)."
-    return CatalogApply(True, None, row, status, msg)
+        status = msg("starter.catalog_apply_4")
+        message = msg("starter.catalog_apply_5", cid=cid, cname=cname)
+    return CatalogApply(True, None, row, status, message)
 
 
 # ----------------------------------------------------------------------
@@ -400,4 +407,4 @@ def import_from_disc(db, path: str) -> int:
 
 def imported_message(loaded: int, path: str) -> str:
     import os
-    return f"¡Mazo inicial importado con éxito ({loaded} slots / 7 pools) de {os.path.basename(path)}!"
+    return msg("starter.imported_message", loaded=loaded, basename=os.path.basename(path))
