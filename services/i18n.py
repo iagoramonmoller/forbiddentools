@@ -78,7 +78,7 @@ def has_key(key: str, lang: str = SOURCE_LANG) -> bool:
     return bool(_catalog(lang).get(key))
 
 
-def t(key: str, **params) -> str:
+def t(key: str, /, **params) -> str:
     """Texto de ``key`` en el idioma activo (con respaldo en español), con ``params`` aplicados."""
     text = _catalog(get_language()).get(key) or _catalog(SOURCE_LANG).get(key)
     if not text:
@@ -105,6 +105,6 @@ class Msg(str):
         return (Msg, (self.code, self.params))
 
 
-def msg(key: str, **params) -> Msg:
+def msg(key: str, /, **params) -> Msg:
     """Como ``t`` pero devuelve un ``Msg`` (``str`` con código y parámetros)."""
     return Msg(key, params)

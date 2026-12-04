@@ -29,6 +29,7 @@ from core.validation import (collect_export_errors, format_issues, ExportIssue, 
                              password_problem, unsupported_chars, text_letters, NAME_MAX_LETTERS, DESC_MAX_LETTERS)
 from core.builder import DiscRecompiler
 from services.session import SuiteSession
+from services.i18n import t
 from services import cards as cards_svc
 from services import fusions as fusions_svc
 from services import opponents as opp_svc
@@ -265,9 +266,9 @@ class ROMSuiteGUI(tk.Tk):
 
         # UI State variables
         self.base_path_var = tk.StringVar(value="")
-        self.status_var = tk.StringVar(value="Esperando selección de imagen ISO/BIN...")
-        self.cards_count_var = tk.StringVar(value="Cartas: 0 / 722")
-        self.fusions_count_var = tk.StringVar(value="Fusiones: 0")
+        self.status_var = tk.StringVar(value=t("app.init_1"))
+        self.cards_count_var = tk.StringVar(value=t("app.init_2"))
+        self.fusions_count_var = tk.StringVar(value=t("app.init_3"))
         self.search_card_var = tk.StringVar(value="")
         self.filter_type_var = tk.StringVar(value="Todos")
         self.search_fusion_var = tk.StringVar(value="")
@@ -275,8 +276,8 @@ class ROMSuiteGUI(tk.Tk):
         # Starter Deck UI state (Authentic 7 PS1 Pools)
         self.starter_search_var = tk.StringVar(value="")
         self.starter_pool_filter_var = tk.StringVar(value="Todos los Pools (Global)")
-        self.starter_slots_sum_var = tk.StringVar(value="7 Pools Activos (Total: 40 cartas en mazo)")
-        self.starter_count_var = tk.StringVar(value="Cartas distintas en pool: 0")
+        self.starter_slots_sum_var = tk.StringVar(value=t("app.init_4"))
+        self.starter_count_var = tk.StringVar(value=t("app.init_5"))
         self.selected_starter_card_id = 0
         self.edit_starter_card_name_var = tk.StringVar(value="—")
         self.edit_starter_pool_var = tk.StringVar(value="Pool 0: Monstruos Menores (16 cartas)")
@@ -299,10 +300,10 @@ class ROMSuiteGUI(tk.Tk):
         # Opponent Pool and Fusions view state
         self.opp_pool_rank_var = tk.StringVar(value="SA-POW")
         self.opp_pool_search_var = tk.StringVar(value="")
-        self.opp_pool_sum_var = tk.StringVar(value="Suma Pool: 2048 / 2048 (100.0%)")
+        self.opp_pool_sum_var = tk.StringVar(value=t("app.init_6"))
         self.opp_fus_filter_mode_var = tk.StringVar(value="Ambos materiales en Mazo (Invocables)")
         self.opp_fus_search_var = tk.StringVar(value="")
-        self.opp_fus_count_var = tk.StringVar(value="0 fusiones")
+        self.opp_fus_count_var = tk.StringVar(value=t("app.init_7"))
 
         # Color Studio & Theme state
         self.theme_preset_var = tk.StringVar(value="Dark Cyber Cyan (Por Defecto)")
@@ -313,8 +314,8 @@ class ROMSuiteGUI(tk.Tk):
         self.selected_drop_duelist_id = 1
         self.selected_drop_pool = "SA-POW"
         self.selected_drop_card_id = 0
-        self.drop_pool_sum_var = tk.StringVar(value="Suma del Pool: 2048 / 2048 (100.0%)")
-        self.drop_count_var = tk.StringVar(value="Cartas en Pool: 0")
+        self.drop_pool_sum_var = tk.StringVar(value=t("app.init_8"))
+        self.drop_count_var = tk.StringVar(value=t("app.init_9"))
         self.drop_search_var = tk.StringVar(value="")
         self.drop_only_active_var = tk.BooleanVar(value=True)
         self.edit_drop_card_name_var = tk.StringVar(value="—")
@@ -322,7 +323,7 @@ class ROMSuiteGUI(tk.Tk):
         self.edit_drop_pct_var = tk.StringVar(value="0.00 %")
         self.reverse_search_var = tk.StringVar(value="")
         self.reverse_rank_filter_var = tk.StringVar(value="Todos los rangos")
-        self.reverse_results_count_var = tk.StringVar(value="Coincidencias: 0")
+        self.reverse_results_count_var = tk.StringVar(value=t("app.init_10"))
 
         # Cartas ausentes en drops (sub-pestaña 3)
         self.missing_search_var = tk.StringVar(value="")
@@ -330,7 +331,7 @@ class ROMSuiteGUI(tk.Tk):
         self.missing_buy_var = tk.StringVar(value="Todas")
         self.missing_weight_var = tk.StringVar(value="16")
         self.missing_pool_vars = {p: tk.BooleanVar(value=True) for p in POOL_NAMES}
-        self.missing_count_var = tk.StringVar(value="Cartas sin drop: 0")
+        self.missing_count_var = tk.StringVar(value=t("app.init_11"))
         self.missing_preview_var = tk.StringVar(value="")
 
         # Engine settings
@@ -1026,7 +1027,7 @@ class ROMSuiteGUI(tk.Tk):
         if not path:
             return
 
-        self.status_var.set(f"Importando mazos de {os.path.basename(path)}...")
+        self.status_var.set(t("opponents.import_opponents_mod_1", basename=os.path.basename(path)))
         self.progress_bar.configure(mode="indeterminate")
         self.progress_bar.start(10)
 
@@ -1037,20 +1038,20 @@ class ROMSuiteGUI(tk.Tk):
                 def on_done():
                     self.progress_bar.stop()
                     self.progress_bar.configure(mode="determinate", value=100)
-                    self.status_var.set(f"¡{deck_pools}/39 mazos (pool Deck) importados de {os.path.basename(path)}!")
-                    self.log(f"Mazos (pool Deck) importados: {deck_pools}/39 de {os.path.basename(path)}")
+                    self.status_var.set(t("opponents.import_opponents_mod_2", deck_pools=deck_pools, basename=os.path.basename(path)))
+                    self.log(t("opponents.import_opponents_mod_3", deck_pools=deck_pools, basename=os.path.basename(path)))
                     self._populate_opponents_tree()
                     self._on_opponent_selected()
-                    messagebox.showinfo("Importación Completada",
-                                        f"Se importaron {deck_pools}/39 mazos (pool Deck) del mod.")
+                    messagebox.showinfo(t("common.importacion_completada"),
+                                        t("opponents.import_opponents_mod_5", deck_pools=deck_pools))
                 self.after(0, on_done)
 
             except Exception as e:
                 def on_error(err=e):
                     self.progress_bar.stop()
-                    self.status_var.set("Error al importar mazos.")
-                    self.log(f"ERROR: {err}")
-                    messagebox.showerror("Error", f"No se pudo importar:\n{err}")
+                    self.status_var.set(t("opponents.import_opponents_mod_6"))
+                    self.log(t("opponents.import_opponents_mod_7", err=err))
+                    messagebox.showerror(t("common.error"), t("opponents.import_opponents_mod_9", err=err))
                 self.after(0, on_error)
 
         threading.Thread(target=task, daemon=True).start()
@@ -1091,12 +1092,12 @@ class ROMSuiteGUI(tk.Tk):
 
     def _deck_pool_edit_target(self):
         if not self.active_deck:
-            messagebox.showinfo("Atención", "Selecciona un oponente primero.")
+            messagebox.showinfo(t("common.atencion"), t("opponents.deck_pool_edit_target_2"))
             return None, None
         duelist = self.drop_db.get_duelist(self.active_deck.duelist_id)
         cid, err = opp_svc.parse_pool_card_id(self.deck_pool_card_var.get())
         if err:
-            messagebox.showerror("Error", err.text)
+            messagebox.showerror(t("common.error"), err.text)
             return None, None
         return duelist, cid
 
@@ -1106,7 +1107,7 @@ class ROMSuiteGUI(tk.Tk):
             return
         res = opp_svc.set_pool_weight(duelist, cid, self.deck_pool_weight_var.get())
         if not res.ok:
-            messagebox.showerror("Error", res.error.text)
+            messagebox.showerror(t("common.error"), res.error.text)
             return
         self._refresh_opponent_pool_view()
         self._refresh_opponent_fusions_view()
@@ -1126,7 +1127,7 @@ class ROMSuiteGUI(tk.Tk):
 
     def _on_deck_pool_normalize(self):
         if not self.active_deck:
-            messagebox.showinfo("Atención", "Selecciona un oponente primero.")
+            messagebox.showinfo(t("common.atencion"), t("opponents.deck_pool_edit_target_2"))
             return
         duelist = self.drop_db.get_duelist(self.active_deck.duelist_id)
         res = opp_svc.normalize_pool(duelist)
@@ -1135,7 +1136,7 @@ class ROMSuiteGUI(tk.Tk):
             self.status_var.set(res.message)
             self.log(res.message)
         else:
-            messagebox.showwarning("Advertencia", res.error.text)
+            messagebox.showwarning(t("common.advertencia"), res.error.text)
 
     def _refresh_opponent_fusions_view(self):
         """Populates Subtab 3 with key fusions this opponent can perform."""
@@ -1597,8 +1598,8 @@ class ROMSuiteGUI(tk.Tk):
         problem = drops_svc.missing_add_problem(cards, duelists, pools, w)
         if problem:
             kind, issue = problem
-            (messagebox.showerror("Error", issue.text) if kind == "error"
-             else messagebox.showinfo("Atención", issue.text))
+            (messagebox.showerror(t("common.error"), issue.text) if kind == "error"
+             else messagebox.showinfo(t("common.atencion"), issue.text))
             return
         # copia para deshacer (solo de los duelistas afectados)
         self._drop_undo, added, msg = drops_svc.missing_add(cards, duelists, pools, w)
@@ -1652,9 +1653,9 @@ class ROMSuiteGUI(tk.Tk):
         if not warns:
             return
         for w in warns:
-            self.log(f"AVISO pools: {w}")
+            self.log(t("drops.report_drop_layout_warnings_1", w=w))
         try:
-            messagebox.showwarning("Layout de pools no verificado", "\n\n".join(warns))
+            messagebox.showwarning(t("common.layout_de_pools_no_verificado"), "\n\n".join(warns))
         except Exception:
             pass
 
@@ -1708,12 +1709,12 @@ class ROMSuiteGUI(tk.Tk):
 
     def _on_save_drop_weight(self):
         if not self.selected_drop_card_id:
-            messagebox.showinfo("Atención", "Por favor selecciona una carta en la tabla primero.")
+            messagebox.showinfo(t("common.atencion"), t("drops.save_drop_weight_2"))
             return
         res = drops_svc.save_weight(self.drop_db, self.selected_drop_duelist_id, self.selected_drop_pool,
                                     self.selected_drop_card_id, self.edit_drop_weight_var.get())
         if res.error:
-            messagebox.showerror("Error", res.error.text)
+            messagebox.showerror(t("common.error"), res.error.text)
             return
         if not res.ok:
             return
@@ -1735,9 +1736,9 @@ class ROMSuiteGUI(tk.Tk):
         plan, err = drops_svc.equalize_plan(self.drop_db, op, pool_name, bool(self.drop_eq_all_var.get()),
                                             self.selected_drop_duelist_id)
         if err:
-            messagebox.showinfo("Atención", err.text)
+            messagebox.showinfo(t("common.atencion"), err.text)
             return
-        if not messagebox.askyesno(f"Confirmar: {plan.title}", plan.confirm_text):
+        if not messagebox.askyesno(t("drops.equalize_drops_2", title=plan.title), plan.confirm_text):
             return
 
         # copia para deshacer (solo de los duelistas afectados)
@@ -1769,9 +1770,9 @@ class ROMSuiteGUI(tk.Tk):
             self._refresh_drops_table()
             self.status_var.set(res.message)
             self.log(res.message)
-            messagebox.showinfo("Auto-Normalización", res.dialog_text)
+            messagebox.showinfo(t("common.auto_normalizacion"), res.dialog_text)
         elif res.error:
-            messagebox.showwarning("Advertencia", res.error.text)
+            messagebox.showwarning(t("common.advertencia"), res.error.text)
 
     def _on_add_card_drop_dialog(self):
         """Allows assigning drop probability to any card that currently has weight 0."""
@@ -1805,7 +1806,7 @@ class ROMSuiteGUI(tk.Tk):
         def do_assign():
             res = drops_svc.assign_card(duelist, self.selected_drop_pool, card_var.get(), weight_var.get())
             if not res.ok:
-                messagebox.showerror("Error", res.error.text, parent=dlg)
+                messagebox.showerror(t("common.error"), res.error.text, parent=dlg)
                 return
 
             cid = res.card_id
@@ -1831,7 +1832,7 @@ class ROMSuiteGUI(tk.Tk):
         if not path:
             return
 
-        self.status_var.set(f"Importando drops de {os.path.basename(path)}...")
+        self.status_var.set(t("drops.import_drops_mod_1", basename=os.path.basename(path)))
         self.progress_bar.configure(mode="indeterminate")
         self.progress_bar.start(10)
 
@@ -1842,20 +1843,20 @@ class ROMSuiteGUI(tk.Tk):
                 def on_done():
                     self.progress_bar.stop()
                     self.progress_bar.configure(mode="determinate", value=100)
-                    self.status_var.set(f"¡Drops importados de {os.path.basename(path)} ({imported} duelistas)!")
-                    self.log(f"Tablas de drop importadas con éxito de {os.path.basename(path)}.")
+                    self.status_var.set(t("drops.import_drops_mod_2", basename=os.path.basename(path), imported=imported))
+                    self.log(t("drops.import_drops_mod_3", basename=os.path.basename(path)))
                     self._populate_drop_duelists_tree()
                     self._refresh_drops_table()
                     self._on_reverse_search()
-                    messagebox.showinfo("Importación Exitosa", f"Se importaron las tablas de drop de {imported} duelistas de {os.path.basename(path)}.")
+                    messagebox.showinfo(t("common.importacion_exitosa"), t("drops.import_drops_mod_5", imported=imported, basename=os.path.basename(path)))
 
                 self.after(0, on_done)
             except Exception as e:
                 def on_error(err=e):
                     self.progress_bar.stop()
-                    self.status_var.set("Error al importar drops.")
-                    self.log(f"ERROR: {str(err)}")
-                    messagebox.showerror("Error al importar drops", str(err))
+                    self.status_var.set(t("drops.import_drops_mod_6"))
+                    self.log(t("drops.import_drops_mod_7", error=str(err)))
+                    messagebox.showerror(t("common.error_al_importar_drops"), str(err))
                 self.after(0, on_error)
 
         threading.Thread(target=task, daemon=True).start()
@@ -1900,7 +1901,7 @@ class ROMSuiteGUI(tk.Tk):
         """Jumps to the Duelist Drops tab with the selected duelist and pool."""
         sel = self.reverse_search_tree.selection()
         if not sel:
-            messagebox.showinfo("Atención", "Selecciona una fila en los resultados de búsqueda primero.")
+            messagebox.showinfo(t("common.atencion"), t("drops.reverse_card_jump_2"))
             return
 
         vals = self.reverse_search_tree.item(sel[0])["values"]
@@ -1939,7 +1940,7 @@ class ROMSuiteGUI(tk.Tk):
 
         header = tk.Label(
             dlg,
-            text="📖 Sistema de Calificaciones y Probabilidades de Drop",
+            text=t("ranks.show_rank_guide_dialog_1"),
             font=("Segoe UI", 14, "bold"),
             fg="#00D2FF",
             bg="#1E1E24"
@@ -1955,69 +1956,11 @@ class ROMSuiteGUI(tk.Tk):
         txt.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         txt_scroll.pack(side=tk.RIGHT, fill=tk.Y)
 
-        guide_content = """================================================================================
-CÓMO FUNCIONA EL SISTEMA DE CALIFICACIONES (POW vs TEC & RANGOS S/A/B/C/D)
-================================================================================
-
-1. ¿CÓMO DECIDE EL JUEGO ENTRE 'POW' (PODER) Y 'TEC' (TÉCNICA)?
-Al finalizar cada duelo, el motor evalúa las acciones que realizaste:
-
-  • NÚMERO DE TURNOS DEL DUELO:
-    - 1 a 4 turnos  -> +2 puntos para POW (Victoria aplastante rápida)
-    - 5 a 8 turnos  -> +1 punto para POW
-    - 9 a 28 turnos -> Neutral
-    - 29 a 32 turnos-> +1 punto para TEC
-    - 33 o más turnos-> +2 puntos para TEC
-
-  • CARTAS RESTANTES EN TU BARAJA:
-    - 35 a 39 cartas restantes -> +2 puntos para POW
-    - 0 a 4 cartas restantes   -> +4 puntos para TEC (Stall exhaustivo)
-
-  • NÚMERO DE FUSIONES REALIZADAS:
-    - 0 a 1 fusiones -> +2 puntos para POW (Ataque directo con monstruos fuertes)
-    - 4 a 6 fusiones -> +2 puntos para TEC
-    - 7 o más fusiones -> +4 puntos para TEC
-
-  • CARTAS MÁGICAS Y TRAMPAS DEL ENEMIGO ACTIVADAS:
-    - Activar trampas del oponente otorga puntos técnicos muy altos (+2 a +4 TEC).
-
-  • VICTORIA POR AGOTAMIENTO DE MAZO (DECK OUT):
-    - Si el rival se queda sin cartas en el mazo, la victoria es GARANTIZADA como TEC.
-
---------------------------------------------------------------------------------
-2. CÁLCULO DE LA LETRA DE CALIFICACIÓN (S, A, B, C, D)
-El juego calcula 'Puntos de Penalización' en base al daño recibido en tus LP,
-número de cartas defensivas usadas, etc.:
-
-  • Rango S: 0 a 4 puntos de penalización  (Dominio supremo)
-  • Rango A: 5 a 9 puntos de penalización  (Superior)
-  • Rango B: 10 a 19 puntos de penalización (Regular)
-  • Rango C: 20 a 29 puntos de penalización (Apretado)
-  • Rango D: 30 o más puntos de penalización (Crítico / Casi derrotado)
-
---------------------------------------------------------------------------------
-3. ¿POR QUÉ EXISTEN 3 POOLS DE DROPS (Y UN POOL DE MAZO)?
-El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su MAZO:
-
-  0. 🃏 Deck: el mazo del duelista (de aquí la IA arma sus cartas). NO es un drop.
-  1. ⚡ SA-POW: Rangos S y A con victoria ofensiva (POW).
-  2. 🛡️ BCD: Rangos B, C y D. Un único pool, sin distinción POW/TEC.
-  3. 🧠 SA-TEC: Rangos S y A con victoria técnica (TEC).
-
---------------------------------------------------------------------------------
-4. MATEMÁTICA DEL DROP ENGINE Y EL MULTIPLICADOR x100
-  • Cada tabla de drop contiene exactamente 722 cartas.
-  • La suma de todos los pesos en una tabla es SIEMPRE 2048.
-  • Probabilidad (%) = (Peso / 2048) * 100%.
-  • El multiplicador x100 ejecuta 100 tiradas pseudoaleatorias independientes
-    sobre el pool que obtuviste en tu calificación y deposita automáticamente
-    las cartas en tu baúl (mostrando las 4 primeras en pantalla de victoria).
-================================================================================
-"""
+        guide_content = t("ranks.show_rank_guide_dialog_2")
         txt.insert(tk.END, guide_content)
         txt.configure(state=tk.DISABLED)
 
-        close_btn = ttk.Button(dlg, text="Entendido y Cerrar", style="Action.TButton", command=dlg.destroy)
+        close_btn = ttk.Button(dlg, text=t("ranks.show_rank_guide_dialog_3"), style="Action.TButton", command=dlg.destroy)
         close_btn.pack(pady=10)
 
     # ------------------------------------------------------------------
@@ -2355,13 +2298,13 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
     def _on_save_starter_card_weight(self):
         cid = self.selected_starter_card_id
         if not cid:
-            messagebox.showinfo("Atención", "Por favor selecciona una carta primero.")
+            messagebox.showinfo(t("common.atencion"), t("starter.save_starter_card_weight_2"))
             return
 
         res = starter_svc.save_weight(self.starter_deck_db, self.card_db, cid, self.edit_starter_pool_var.get(),
                                       self.edit_starter_weight_var.get())
         if not res.ok:
-            messagebox.showerror("Error", res.error.text)
+            messagebox.showerror(t("common.error"), res.error.text)
             return
 
         self.status_var.set(res.message)
@@ -2374,11 +2317,11 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
     def _on_remove_starter_card(self):
         cid = self.selected_starter_card_id
         if not cid:
-            messagebox.showinfo("Atención", "Por favor selecciona una carta primero.")
+            messagebox.showinfo(t("common.atencion"), t("starter.save_starter_card_weight_2"))
             return
 
         p_txt = self.edit_starter_pool_var.get()
-        if messagebox.askyesno("Confirmar eliminación", starter_svc.remove_confirm_text(self.card_db, cid, p_txt)):
+        if messagebox.askyesno(t("common.confirmar_eliminacion"), starter_svc.remove_confirm_text(self.card_db, cid, p_txt)):
             msg = starter_svc.remove_card(self.starter_deck_db, self.card_db, cid, p_txt)
             self._refresh_starter_deck_table()
             self.status_var.set(msg)
@@ -2387,14 +2330,14 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         msg = starter_svc.normalize(self.starter_deck_db, self._parse_selected_pool_filter())
         self._refresh_starter_deck_table()
         self.status_var.set(msg)
-        messagebox.showinfo("Normalización Exitosa", f"{msg}{starter_svc.normalize_ok_suffix()}")
+        messagebox.showinfo(t("common.normalizacion_exitosa"), f"{msg}{starter_svc.normalize_ok_suffix()}")
 
     def _on_reset_starter_deck(self):
-        if messagebox.askyesno("Confirmar restablecimiento", starter_svc.reset_confirm_text()):
+        if messagebox.askyesno(t("common.confirmar_restablecimiento"), starter_svc.reset_confirm_text()):
             starter_svc.reset_to_vanilla(self.starter_deck_db)
             self._refresh_starter_deck_table()
             self.status_var.set(starter_svc.reset_done_status())
-            messagebox.showinfo("Restablecido", starter_svc.reset_done_text())
+            messagebox.showinfo(t("common.restablecido"), starter_svc.reset_done_text())
 
     def _on_quick_add_starter_card(self):
         query = self.quick_add_starter_var.get().strip()
@@ -2402,7 +2345,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             return
         cid = self._resolve_card_input(query)
         if not cid:
-            messagebox.showerror("Carta no encontrada", starter_svc.not_found_text(query))
+            messagebox.showerror(t("common.carta_no_encontrada"), starter_svc.not_found_text(query))
             return
 
         res = starter_svc.quick_add(self.starter_deck_db, self.card_db, cid)
@@ -2421,7 +2364,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         if query:
             cid = self._resolve_card_input(query)
             if not cid:
-                messagebox.showerror("Carta no encontrada", starter_svc.not_found_text(query))
+                messagebox.showerror(t("common.carta_no_encontrada"), starter_svc.not_found_text(query))
                 return
             self.quick_add_starter_var.set("")
             self._on_prompt_add_card_to_starter(card_id=cid)
@@ -2430,7 +2373,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
     def _on_add_inspected_card_to_starter(self):
         if not self.active_card:
-            messagebox.showinfo("Atención", "Por favor selecciona una carta en el catálogo primero.")
+            messagebox.showinfo(t("common.atencion"), t("starter.add_inspected_card_to_starter_2"))
             return
         cid = self.active_card.card_id
         self._on_prompt_add_card_to_starter(card_id=cid)
@@ -2449,17 +2392,17 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                     card_id = None
 
         if card_id is None:
-            inp = simpledialog.askstring("Añadir al Mazo Inicial", "Ingresa el ID (1-722) o nombre de la carta:", parent=self)
+            inp = simpledialog.askstring(t("common.anadir_al_mazo_inicial"), t("starter.prompt_add_card_to_starter_2"), parent=self)
             if not inp or not inp.strip():
                 return
             card_id = self._resolve_card_input(inp.strip())
             if not card_id:
-                messagebox.showerror("Error", f"No se encontró ninguna carta que coincida con '{inp}'.")
+                messagebox.showerror(t("common.error"), t("starter.prompt_add_card_to_starter_4", inp=inp))
                 return
 
         cid = int(card_id)
         if not (1 <= cid <= 722):
-            messagebox.showerror("Error", f"ID de carta #{cid} fuera de rango (1-722).")
+            messagebox.showerror(t("common.error"), t("starter.prompt_add_card_to_starter_5", cid=cid))
             return
 
         info = starter_svc.prompt_info(self.starter_deck_db, self.card_db, cid, self._parse_selected_pool_filter())
@@ -2649,13 +2592,13 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         bottom_frame = ttk.Frame(dlg)
         bottom_frame.pack(fill=tk.X, side=tk.BOTTOM, padx=16, pady=(0, 14))
 
-        action_label = "💾 Guardar en Mazo Inicial"
+        action_label = t("starter.prompt_add_card_to_starter_6")
 
         def confirm_add():
             p_idx = get_selected_pool_index()
             res = starter_svc.prompt_confirm(self.starter_deck_db, self.card_db, cid, p_idx, var_weight.get())
             if not res.ok:
-                messagebox.showerror("Error", res.error.text, parent=dlg)
+                messagebox.showerror(t("common.error"), res.error.text, parent=dlg)
                 return
 
             self._refresh_starter_deck_table()
@@ -2668,7 +2611,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             self.status_var.set(res.message)
             self.log(res.message)
             dlg.destroy()
-            messagebox.showinfo("Mazo Inicial Actualizado", res.dialog_text)
+            messagebox.showinfo(t("common.mazo_inicial_actualizado"), res.dialog_text)
 
         btn_confirm = ttk.Button(bottom_frame, text=action_label, style="Action.TButton", command=confirm_add)
         btn_confirm.pack(side=tk.RIGHT, padx=(6, 0))
@@ -2839,7 +2782,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 cat_tree.insert("", tk.END, iid=str(row.card_id), values=row.values)
                 shown += 1
 
-            lbl_count.configure(text=f"Cartas: {shown} / 722")
+            lbl_count.configure(text=t("starter.add_starter_card_dialog_1", shown=shown))
 
             # Selection
             target_sel = str(cur_selected_dlg_cid[0])
@@ -2862,7 +2805,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 return
             res = starter_svc.catalog_apply(self.starter_deck_db, self.card_db, cid, var_weight.get())
             if not res.ok:
-                messagebox.showerror("Error", res.error.text, parent=dlg)
+                messagebox.showerror(t("common.error"), res.error.text, parent=dlg)
                 return
 
             self._refresh_starter_deck_table()
@@ -2897,9 +2840,9 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 self.status_var.set(msg)
                 self.log(msg)
             else:
-                messagebox.showwarning("Atención", "No se encontró una configuración válida de mazo inicial en el archivo.")
+                messagebox.showwarning(t("common.atencion"), t("starter.import_starter_deck_dialog_2"))
         except Exception as e:
-            messagebox.showerror("Error", f"Fallo al importar mazo inicial:\n{str(e)}")
+            messagebox.showerror(t("common.error"), t("starter.import_starter_deck_dialog_4", error=str(e)))
 
     # ------------------------------------------------------------------
     # Card Effect & Trigger Generator Dialog
@@ -3844,8 +3787,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         self.export_errors = self.session.check_export()
         if self.export_errors:
             first = "  |  ".join(str(e) for e in self.export_errors[:2])
-            self.export_banner_var.set(f"⛔ EXPORTACIÓN BLOQUEADA ({len(self.export_errors)} error(es)): {first}"
-                                       + (" …" if len(self.export_errors) > 2 else "") + "   (detalle: botón GENERAR NUEVA ROM)")
+            self.export_banner_var.set(t("build.export_check", count=len(self.export_errors), first=first, more=t("export_check.more") if len(self.export_errors) > 2 else ""))
             if not self.export_banner.winfo_ismapped():
                 self.export_banner.pack(fill=tk.X, padx=14, pady=(4, 0), before=self.notebook)
         else:
@@ -3866,8 +3808,8 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         self._export_check()
 
     def _show_export_errors(self):
-        messagebox.showerror("Exportación bloqueada",
-                             "No se puede exportar mientras haya estos errores:\n\n" + format_issues(self.export_errors, 25))
+        messagebox.showerror(t("common.exportacion_bloqueada"),
+                             t("build.show_export_errors_2", issues=format_issues(self.export_errors, 25)))
 
     def _build_logs_tab(self):
         tab = ttk.Frame(self.notebook)
@@ -3909,10 +3851,10 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
     def _on_precl_analyze(self):
         if self.original_snapshot is None:
-            messagebox.showinfo("Pre-changelog", "Carga primero la ISO original con «📜 Cargar ISO Original».")
+            messagebox.showinfo(t("common.pre_changelog"), t("precl.precl_analyze_2"))
             return
         if not self.base_iso_path:
-            messagebox.showinfo("Pre-changelog", "Carga primero una ROM / ISO base.")
+            messagebox.showinfo(t("common.pre_changelog"), t("precl.precl_analyze_3"))
             return
         cur = take_snapshot(
             card_db=self.card_db, fusion_db=self.fusion_db, deck_db=self.deck_db,
@@ -3920,17 +3862,17 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             graphics_db=self.graphics_db, field_spells_db=self.field_spells_db,
         )
         self._precl_set(render_pre_changelog(self.original_snapshot, cur))
-        self.status_var.set("Pre-changelog actualizado.")
+        self.status_var.set(t("precl.precl_analyze_4"))
 
     def _on_precl_simulate(self):
         if not self.base_iso_path or not os.path.isfile(self.base_iso_path):
-            messagebox.showinfo("Pre-changelog", "Carga primero una ROM / ISO base.")
+            messagebox.showinfo(t("common.pre_changelog"), t("precl.precl_analyze_3"))
             return
         try:
             drop_mult = int(self.drop_multiplier_var.get())
         except ValueError:
             drop_mult = 1
-        self.status_var.set("Simulando compilación (no se escribe nada)...")
+        self.status_var.set(t("precl.precl_simulate_3"))
 
         def task():
             try:
@@ -3947,26 +3889,26 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                     title_write_wa=bool(self.title_write_wa_var.get()),
                     title_background=getattr(self, 'title_background_spec', None),
                 )
-                lines = ["# Simulación de compilación (no se escribió ningún archivo)\n",
-                         f"Motor de drops: {res.engine_status or '—'} (x{drop_mult})\n"]
-                lines.append("## Bytes que cambiaría respecto a la base\n\n" + (res.diff_report_text or "(sin informe)") + "\n")
+                lines = [t("precl.precl_simulate_4"),
+                         t("precl.precl_simulate_5", engine_status=res.engine_status or '—', drop_mult=drop_mult)]
+                lines.append(t("precl.precl_simulate_6", diff_report=res.diff_report_text or t("precl.no_report")))
                 if res.blocked:
-                    lines.append("## ⛔ ERRORES QUE BLOQUEAN LA EXPORTACIÓN\n\n" + "\n".join(f"- {e}" for e in res.errors) + "\n")
+                    lines.append(t("precl.precl_simulate_7", errors="\n".join(f"- {e}" for e in res.errors)))
                 if res.warnings:
-                    lines.append("## ADVERTENCIAS\n\n" + "\n".join(f"- {w}" for w in res.warnings) + "\n")
+                    lines.append(t("precl.precl_simulate_8", warnings="\n".join(f"- {w}" for w in res.warnings)))
                 else:
-                    lines.append("## Advertencias\n\nNinguna.\n")
+                    lines.append(t("precl.precl_simulate_9"))
                 out = "\n".join(lines)
-                self.after(0, lambda: (self._precl_set(out), self.status_var.set("Simulación terminada: no se escribió nada.")))
+                self.after(0, lambda: (self._precl_set(out), self.status_var.set(t("precl.precl_simulate_10"))))
             except Exception as exc:
-                self.after(0, lambda e=exc: (self._precl_set(f"Error en la simulación: {e}"), self.status_var.set("Error en la simulación.")))
+                self.after(0, lambda e=exc: (self._precl_set(t("precl.precl_simulate_11", e=e)), self.status_var.set(t("precl.precl_simulate_12"))))
 
         threading.Thread(target=task, daemon=True).start()
 
     def _on_precl_save(self):
         text = self.precl_text.get("1.0", tk.END).strip()
         if not text:
-            messagebox.showinfo("Pre-changelog", "No hay nada que guardar todavía.")
+            messagebox.showinfo(t("common.pre_changelog"), t("precl.precl_save_2"))
             return
         path = filedialog.asksaveasfilename(title="Guardar pre-changelog", defaultextension=".md",
                                             initialfile="pre_changelog.md", filetypes=[("Markdown", "*.md")])
@@ -3990,10 +3932,8 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
     def _restore_hint(self) -> str:
         if self.original_snapshot is None:
-            return ("Desactivado: primero carga la ISO original con «📜 Cargar ISO Original» "
-                    "(arriba) para tener los valores de referencia.")
-        return (f"Copia de vuelta los valores de la ISO original cargada ({self.original_iso_name}). "
-                "Pide confirmación y se puede deshacer.")
+            return (t("restore.restore_hint_1"))
+        return (t("restore.restore_hint_2", original_iso_name=self.original_iso_name))
 
     def _add_restore_menu(self, parent, scope: str, options, side=tk.RIGHT):
         """
@@ -4007,7 +3947,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             menu.add_command(label=label, command=lambda f=fn, l=label: self._on_restore_requested(scope, f))
         menu.add_command(
             label=f"Restaurar toda la pestaña ({restore_core.SCOPE_LABELS[scope]})…",
-            command=lambda: self._on_restore_requested(scope, lambda: ({}, "toda la pestaña")))
+            command=lambda: self._on_restore_requested(scope, lambda: ({}, t("restore.add_restore_menu"))))
         menu.add_separator()
         menu.add_command(label="↩ Deshacer última restauración", command=self._on_undo_restore, state=tk.DISABLED)
         mb["menu"] = menu
@@ -4047,11 +3987,11 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
     def _on_restore_requested(self, scope: str, selection_fn):
         snap = self.original_snapshot
         if snap is None:
-            messagebox.showinfo("Restaurar originales", self._restore_hint())
+            messagebox.showinfo(t("common.restaurar_originales"), self._restore_hint())
             return
         if not restore_core.has_original_for(snap, scope):
-            messagebox.showwarning("Restaurar originales",
-                                   "La ISO original cargada no contiene datos para este ámbito.")
+            messagebox.showwarning(t("common.restaurar_originales"),
+                                   t("restore.restore_requested_2"))
             return
         req = selection_fn()
         if req is None:
@@ -4061,29 +4001,26 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         pre = restore_core.capture_state(dbs)
         res = self._apply_restore(scope, snap, kw)   # solo en memoria; se revierte si no se confirma
         if res.changed == 0 and not res.failed:
-            messagebox.showinfo("Restaurar originales",
-                                f"Nada que restaurar: {desc} ya coincide con la ISO original ({self.original_iso_name}).")
+            messagebox.showinfo(t("common.restaurar_originales"),
+                                t("restore.restore_requested_3", desc=desc, original_iso_name=self.original_iso_name))
             return
         ok = messagebox.askyesno(
-            "Confirmar restauración",
-            f"Se restaurarán valores desde «{self.original_iso_name}» ({desc}):\n\n"
-            f"{restore_core.describe(res)}\n\n"
-            "Esto reemplaza tus ediciones actuales en ese ámbito. "
-            "Después podrás usar «Deshacer última restauración».\n\n¿Continuar?")
+            t("common.confirmar_restauracion"),
+            t("restore.restore_requested_5", original_iso_name=self.original_iso_name, desc=desc, details=restore_core.describe(res)))
         if not ok:
             restore_core.apply_state(dbs, pre, [scope])
             self._refresh_after_restore(scope)
             return
-        event = f"{res.label} — {desc}: {res.changed} elemento(s) restaurado(s) a los valores de la ISO original"
+        event = t("restore.restore_requested_6", label=res.label, desc=desc, changed=res.changed)
         self._restore_undo = {"scope": scope, "pre": pre, "event": event}
         self.restore_events.append(event)
         self._update_restore_menus()
         self._refresh_after_restore(scope)
-        self.log("RESTAURAR ORIGINALES: " + restore_core.describe(res, limit=40).replace("\n", " | "))
-        self.status_var.set(f"Restaurado: {res.summary()}")
+        self.log(t("restore.restore_requested_7", summary=restore_core.describe(res, limit=40).replace("\n", " | ")))
+        self.status_var.set(t("restore.restore_requested_8", summary=res.summary()))
         if res.failed:
-            messagebox.showwarning("Restaurar originales",
-                                   "Algunos elementos no se pudieron restaurar:\n" + "\n".join(res.failed[:10]))
+            messagebox.showwarning(t("common.restaurar_originales"),
+                                   t("restore.restore_requested_9", failed="\n".join(res.failed[:10])))
 
     def _on_undo_restore(self):
         st = self._restore_undo
@@ -4095,8 +4032,8 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         self._restore_undo = None
         self._update_restore_menus()
         self._refresh_after_restore(st["scope"])
-        self.status_var.set("Restauración deshecha.")
-        self.log("RESTAURAR ORIGINALES: restauración deshecha (" + restore_core.SCOPE_LABELS[st["scope"]] + ").")
+        self.status_var.set(t("restore.undo_restore_1"))
+        self.log(t("restore.undo_restore_2", scope=restore_core.SCOPE_LABELS[st["scope"]]))
 
     def _refresh_after_restore(self, scope: str):
         try:
@@ -4111,7 +4048,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 self._render_current_card()
             elif scope == "fusions":
                 self._filter_fusions_tree()
-                self.fusions_count_var.set(f"Fusiones: {len(self.fusion_db.fusions):,}")
+                self.fusions_count_var.set(t("restore.refresh_after_restore_1", count=len(self.fusion_db.fusions)))
                 self._refresh_opponent_fusions_view()
             elif scope == "opponents":
                 cur = self.active_deck.duelist_id if self.active_deck else None
@@ -4124,15 +4061,15 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             elif scope == "starter":
                 self._refresh_starter_deck_table()
         except Exception as e:
-            self.log(f"AVISO: no se pudo refrescar la vista tras restaurar: {e}")
+            self.log(t("restore.refresh_after_restore_2", e=e))
 
     # -- selecciones por pestaña --
     def _restore_sel_cards(self):
         ids = [int(i) for i in self.cards_tree.selection()]
         if not ids:
-            messagebox.showinfo("Restaurar originales", "Selecciona una o más cartas en la lista.")
+            messagebox.showinfo(t("common.restaurar_originales"), t("restore.restore_sel_cards_2"))
             return None
-        return {"ids": ids}, f"{len(ids)} carta(s) seleccionada(s)"
+        return {"ids": ids}, t("restore.restore_sel_cards_3", count=len(ids))
 
     def _restore_sel_fusions(self):
         pairs = []
@@ -4144,41 +4081,41 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             except (ValueError, IndexError):
                 continue
         if not pairs:
-            messagebox.showinfo("Restaurar originales", "Selecciona una o más fusiones en la lista.")
+            messagebox.showinfo(t("common.restaurar_originales"), t("restore.restore_sel_fusions_2"))
             return None
-        return {"pairs": pairs}, f"{len(pairs)} fusión(es) seleccionada(s)"
+        return {"pairs": pairs}, t("restore.restore_sel_fusions_3", count=len(pairs))
 
     def _restore_sel_opponent(self):
         sel = self.opp_tree.selection()
         if not sel:
-            messagebox.showinfo("Restaurar originales", "Selecciona un oponente en la lista.")
+            messagebox.showinfo(t("common.restaurar_originales"), t("restore.restore_sel_opponent_2"))
             return None
         did = int(sel[0])
         deck = self.deck_db.get(did)
-        return {"ids": [did]}, f"mazo (pool Deck) de {deck.name if deck else did}"
+        return {"ids": [did]}, t("restore.restore_sel_opponent_3", name=deck.name if deck else did)
 
     def _restore_sel_drop_pool(self):
         pool = getattr(self, "selected_drop_pool", None)
         d = self.drop_db.get_duelist(self.selected_drop_duelist_id)
         if d is None or pool not in POOL_NAMES:
-            messagebox.showinfo("Restaurar originales", "Selecciona un oponente y una calificación (pool) de drops.")
+            messagebox.showinfo(t("common.restaurar_originales"), t("restore.restore_sel_drop_pool_2"))
             return None
-        return {"ids": [d.duelist_id], "pools": [pool]}, f"pool {pool} de {d.name}"
+        return {"ids": [d.duelist_id], "pools": [pool]}, t("restore.restore_sel_drop_pool_3", pool=pool, name=d.name)
 
     def _restore_sel_drop_duelist(self):
         d = self.drop_db.get_duelist(self.selected_drop_duelist_id)
         if d is None:
-            messagebox.showinfo("Restaurar originales", "Selecciona un oponente en la lista.")
+            messagebox.showinfo(t("common.restaurar_originales"), t("restore.restore_sel_opponent_2"))
             return None
-        return {"ids": [d.duelist_id]}, f"los 3 pools de drop de {d.name}"
+        return {"ids": [d.duelist_id]}, t("restore.restore_sel_drop_duelist_3", name=d.name)
 
     def _restore_sel_starter_pool(self):
         p = self._parse_selected_pool_filter()
         if p is None:
-            messagebox.showinfo("Restaurar originales",
-                                "Elige un pool concreto en el filtro «Pool:» para restaurar solo ese pool.")
+            messagebox.showinfo(t("common.restaurar_originales"),
+                                t("starter.restore_sel_starter_pool_2"))
             return None
-        return {"pools": [p]}, f"pool {p} del mazo inicial"
+        return {"pools": [p]}, t("starter.restore_sel_starter_pool_3", p=p)
 
     def _on_load_original_iso(self):
         path = filedialog.askopenfilename(
@@ -4187,7 +4124,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         )
         if not path:
             return
-        self.status_var.set(f"Leyendo ISO original {os.path.basename(path)} como referencia...")
+        self.status_var.set(t("load.load_original_iso_1", basename=os.path.basename(path)))
         self.progress_bar.configure(mode="indeterminate")
         self.progress_bar.start(10)
 
@@ -4199,16 +4136,16 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                     self.progress_bar.stop()
                     self.progress_bar.configure(mode="determinate", value=100)
                     self.session.apply_original(snap, path)
-                    self.status_var.set(f"ISO original cargada como referencia: {self.original_iso_name}")
-                    self.log(f"ISO original de referencia cargada: {path}")
+                    self.status_var.set(t("load.load_original_iso_2", original_iso_name=self.original_iso_name))
+                    self.log(t("load.load_original_iso_3", path=path))
                     self._update_restore_menus()
                 self.after(0, on_done)
             except Exception as e:
                 def on_error(err=e):
                     self.progress_bar.stop()
-                    self.status_var.set("Error al leer la ISO original.")
-                    self.log(f"ERROR: {str(err)}")
-                    messagebox.showerror("Error", f"No se pudo leer la ISO original:\n{str(err)}")
+                    self.status_var.set(t("load.load_original_iso_4"))
+                    self.log(t("load.load_original_iso_5", error=str(err)))
+                    messagebox.showerror(t("common.error"), t("load.load_original_iso_7", error=str(err)))
                 self.after(0, on_error)
 
         threading.Thread(target=task, daemon=True).start()
@@ -4223,7 +4160,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             self._async_load_base_iso(path)
 
     def _async_load_base_iso(self, path: str):
-        self.status_var.set(f"Cargando {os.path.basename(path)}...")
+        self.status_var.set(t("load.async_load_base_iso_1", basename=os.path.basename(path)))
         self.progress_bar.configure(mode="indeterminate")
         self.progress_bar.start(10)
 
@@ -4236,11 +4173,11 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 def on_done():
                     self.progress_bar.stop()
                     self.progress_bar.configure(mode="determinate", value=100)
-                    self.iso_badge_var.set(f"📁 [ROM]: {os.path.basename(path)}")
-                    self.status_var.set(f"Cargado: {os.path.basename(path)} ({c_count} cartas, {f_count:,} fusiones, {d_count} drops, {s_count} starter slots)")
-                    self.cards_count_var.set(f"Cartas: {c_count} / 722")
-                    self.fusions_count_var.set(f"Fusiones: {f_count:,}")
-                    self.log(f"Base de datos cargada con éxito: {c_count} cartas, {f_count:,} fusiones, 39 mazos (pool Deck), 39 drops, {s_count} starter slots.")
+                    self.iso_badge_var.set(t("load.async_load_base_iso_2", basename=os.path.basename(path)))
+                    self.status_var.set(t("load.async_load_base_iso_3", basename=os.path.basename(path), c_count=c_count, f_count=f_count, d_count=d_count, s_count=s_count))
+                    self.cards_count_var.set(t("load.async_load_base_iso_4", c_count=c_count))
+                    self.fusions_count_var.set(t("load.async_load_base_iso_5", f_count=f_count))
+                    self.log(t("load.async_load_base_iso_6", c_count=c_count, f_count=f_count, s_count=s_count))
                     self._report_drop_layout_warnings()
                     self._reset_restore_session()
                     self.restore_atan_table = False
@@ -4266,9 +4203,9 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 def on_error(err=e):
                     try:
                         self.progress_bar.stop()
-                        self.status_var.set("Error al cargar la imagen.")
-                        self.log(f"ERROR: {str(err)}")
-                        messagebox.showerror("Error al cargar ISO", f"No se pudo cargar la imagen:\n{str(err)}")
+                        self.status_var.set(t("load.async_load_base_iso_7"))
+                        self.log(t("load.load_original_iso_5", error=str(err)))
+                        messagebox.showerror(t("common.error_al_cargar_iso"), t("load.async_load_base_iso_10", error=str(err)))
                     except Exception:
                         pass
                 try:
@@ -4318,13 +4255,13 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             )
             matched += 1
 
-        self.cards_count_var.set(f"Filtradas: {matched} / 722")
+        self.cards_count_var.set(t("cards.filter_cards_tree", matched=matched))
 
     NO_PASSWORD_VALUES = ("00000000", "fffffffe", "ffffffff")
 
     def _card_row_values(self, c):
         pw = (c.password or "").lower()
-        pw_txt = "— sin password" if (not pw or pw in self.NO_PASSWORD_VALUES) else c.password
+        pw_txt = t("cards.card_row_values") if (not pw or pw in self.NO_PASSWORD_VALUES) else c.password
         return (
             f"#{c.card_id:03d}", c.name, c.atk, c.def_, c.type_name,
             c.gs1_name, c.gs2_name, f"{c.star_cost:,}", pw_txt
@@ -4350,7 +4287,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
     def _open_bulk_edit_dialog(self):
         ids = [int(i) for i in self.cards_tree.selection()]
         if not ids:
-            messagebox.showinfo("Atención", "Selecciona una o más cartas primero.")
+            messagebox.showinfo(t("common.atencion"), t("cards.open_bulk_edit_dialog_2"))
             return
 
         dlg = tk.Toplevel(self)
@@ -4368,8 +4305,8 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         form = ttk.Frame(dlg)
         form.pack(fill=tk.BOTH, expand=True, padx=20)
 
-        MODES = ["Establecer valor", "Sumar / restar", "Multiplicar (%)"]
-        numeric = [("atk", "ATK"), ("def", "DEF"), ("cost", "Coste (Star Chips)")]
+        MODES = [t("cards.open_bulk_edit_dialog_3"), t("cards.open_bulk_edit_dialog_4"), t("cards.open_bulk_edit_dialog_5")]
+        numeric = [("atk", "ATK"), ("def", "DEF"), ("cost", t("cards.open_bulk_edit_dialog_6"))]
         rows = {}
         for r, (key, label) in enumerate(numeric):
             en = tk.BooleanVar(value=False)
@@ -4381,7 +4318,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             rows[key] = (en, mode, val)
 
         # El tipo de carta NO se edita (efectos y tablas del juego van por id/clase): solo se muestra.
-        choices = [("gs1", "Estrella 1", GUARDIAN_STARS), ("gs2", "Estrella 2", GUARDIAN_STARS)]
+        choices = [("gs1", t("cards.open_bulk_edit_dialog_7"), GUARDIAN_STARS), ("gs2", t("cards.open_bulk_edit_dialog_8"), GUARDIAN_STARS)]
         crow = {}
         for r, (key, label, opts) in enumerate(choices, start=len(numeric)):
             en = tk.BooleanVar(value=False)
@@ -4402,26 +4339,25 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                     if en.get():
                         txt = val.get().strip().replace(",", "")
                         if not re.fullmatch(r"[+-]?\d+(\.\d+)?", txt):
-                            raise ValueError(f"Valor no numérico en «{dict(numeric)[key]}»: {val.get()!r}")
+                            raise ValueError(t("cards.open_bulk_edit_dialog_9", label=dict(numeric)[key], value=val.get()))
                         ops[key] = (MODES.index(mode.get()), float(txt))
                 for key, _label, opts in choices:
                     en, val = crow[key]
                     if en.get():
                         ops[key] = (3, opts.index(val.get()))
             except ValueError as e:
-                messagebox.showerror("Error", str(e), parent=dlg)
+                messagebox.showerror(t("common.error"), str(e), parent=dlg)
                 return
             if not ops:
-                messagebox.showinfo("Atención", "No marcaste ningún campo.", parent=dlg)
+                messagebox.showinfo(t("common.atencion"), t("cards.open_bulk_edit_dialog_11"), parent=dlg)
                 return
             if not messagebox.askyesno(
-                    "Confirmar edición en lote",
-                    f"Se modificarán {len(ids)} carta(s) en memoria. ¿Continuar?\n\n"
-                    "(Podrás revisar el resultado en el changelog al compilar.)", parent=dlg):
+                    t("common.confirmar_edicion_en_lote"),
+                    t("cards.open_bulk_edit_dialog_13", count=len(ids)), parent=dlg):
                 return
             changed = self._apply_bulk_card_edit(ids, ops)
             dlg.destroy()
-            self.status_var.set(f"Edición en lote: {changed} de {len(ids)} carta(s) modificadas.")
+            self.status_var.set(t("cards.open_bulk_edit_dialog_14", changed=changed, count=len(ids)))
 
         btn_bar = ttk.Frame(dlg)
         btn_bar.pack(fill=tk.X, padx=20, pady=14)
@@ -4452,7 +4388,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         if not sel:
             return
         if len(sel) > 1:
-            self.status_var.set(f"{len(sel)} cartas seleccionadas — clic derecho para edición en lote.")
+            self.status_var.set(t("cards.card_selected", count=len(sel)))
         focus = self.cards_tree.focus()
         card_id = int(focus if focus in sel else sel[0])
         c = self.card_db.get(card_id)
@@ -4531,17 +4467,17 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             return
         self._update_text_counters()
         probs = self._card_form_problems()
-        self.card_form_var.set(("⛔ No se puede guardar/exportar: " + "; ".join(probs) + ".") if probs else "")
+        self.card_form_var.set((t("cards.update_card_form_hint", problems="; ".join(probs))) if probs else "")
 
     def _on_save_card_changes(self):
         if not self.active_card:
-            messagebox.showinfo("Atención", "Por favor selecciona una carta primero.")
+            messagebox.showinfo(t("common.atencion"), t("cards.save_card_changes_2"))
             return
 
         probs = self._card_form_problems()
         if probs:
             self._update_card_form_hint()
-            messagebox.showerror("Valores no válidos", "No se guardó la carta:\n\n" + "\n".join(f"• {p}" for p in probs))
+            messagebox.showerror(t("common.valores_no_validos"), t("cards.save_card_changes_4", problems="\n".join(f"• {p}" for p in probs)))
             return
 
         try:
@@ -4555,11 +4491,11 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                     values=self._card_row_values(self.active_card)
                 )
             self._render_current_card()
-            self.status_var.set(f"Carta #{self.active_card.card_id:03d} actualizada con éxito en memoria.")
+            self.status_var.set(t("cards.save_card_changes_5", card_id=self.active_card.card_id))
             self._schedule_text_capacity_check()
-            self.log(f"Carta #{self.active_card.card_id:03d} ({self.active_card.name}) guardada: ATK={self.active_card.atk}, DEF={self.active_card.def_}")
+            self.log(t("cards.save_card_changes_6", card_id=self.active_card.card_id, name=self.active_card.name, atk=self.active_card.atk, def_=self.active_card.def_))
         except Exception as e:
-            messagebox.showerror("Error al guardar carta", f"Valores numéricos no válidos: {str(e)}")
+            messagebox.showerror(t("common.error_al_guardar_carta"), t("cards.save_card_changes_8", error=str(e)))
 
     def _render_current_card(self):
         """Renders the authentic card representation on the canvas."""
@@ -4612,7 +4548,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
     def _on_load_card_artwork(self):
         """Allows user to select and load custom artwork for the active card."""
         if not self.active_card:
-            messagebox.showinfo("Atención", "Por favor selecciona una carta primero.")
+            messagebox.showinfo(t("common.atencion"), t("cards.save_card_changes_2"))
             return
 
         path = filedialog.askopenfilename(
@@ -4628,7 +4564,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             except Exception:
                 pass
             self._render_current_card_from_ui()
-            msg = f"Ilustración asignada a #{self.active_card.card_id:03d} {self.active_card.name}: {os.path.basename(path)}"
+            msg = t("cards.load_card_artwork_3", card_id=self.active_card.card_id, name=self.active_card.name, basename=os.path.basename(path))
             self.status_var.set(msg)
             self.log(msg)
 
@@ -4643,7 +4579,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
     def _on_export_card_png(self):
         """Exports the active card as a high-resolution PNG image."""
         if not self.active_card:
-            messagebox.showinfo("Atención", "Por favor selecciona una carta primero.")
+            messagebox.showinfo(t("common.atencion"), t("cards.save_card_changes_2"))
             return
 
         default_fn = f"Carta_{self.active_card.card_id:03d}_{self.active_card.name.replace(' ', '_')}.png"
@@ -4680,13 +4616,13 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 graphics_db=self.graphics_db
             )
             if ok:
-                msg = f"¡Carta exportada exitosamente como imagen en alta resolución!\n\n{out_path}"
-                messagebox.showinfo("Exportación Exitosa", msg)
-                self.log(f"Carta exportada a PNG: {out_path}")
+                msg = t("cards.export_card_png_3", out_path=out_path)
+                messagebox.showinfo(t("common.exportacion_exitosa"), msg)
+                self.log(t("cards.export_card_png_5", out_path=out_path))
             else:
-                messagebox.showerror("Error", "No se pudo exportar la imagen (requiere módulo Pillow).")
+                messagebox.showerror(t("common.error"), t("cards.export_card_png_7"))
         except Exception as e:
-            messagebox.showerror("Error al exportar imagen", str(e))
+            messagebox.showerror(t("common.error_al_exportar_imagen"), str(e))
 
 
     def _populate_fusions_tree(self):
@@ -4740,17 +4676,17 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         mode = self.fusion_preview_mode.get()
         if mode == "mat_a":
             target_cid = cid_a
-            role_text = "Material A"
+            role_text = t("fusions.render_active_fusion_card_1")
         elif mode == "mat_b":
             target_cid = cid_b
-            role_text = "Material B"
+            role_text = t("fusions.render_active_fusion_card_2")
         else:
             target_cid = cid_r
-            role_text = "Resultado"
+            role_text = t("fusions.role_result")
 
         if 1 <= target_cid <= 722:
             card = self.get_card_object(target_cid)
-            self.fusion_info_lbl.configure(text=f"Mostrando {role_text}: #{target_cid:03d} {card.name}")
+            self.fusion_info_lbl.configure(text=t("fusions.render_active_fusion_card_3", role_text=role_text, target_cid=target_cid, name=card.name))
             if hasattr(self, 'fusion_card_renderer'):
                 self.fusion_card_renderer.render(card, width=185, height=270)
 
@@ -4784,7 +4720,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             if cid:
                 lbl.configure(text=f"#{cid:03d} {self.get_card_display_name(cid)}")
             else:
-                lbl.configure(text="No identificada (escribe ID 1-722 o nombre)")
+                lbl.configure(text=t("fusions.add_fusion_dialog_1"))
 
         ttk.Label(form, text="Material A:").grid(row=0, column=0, sticky="w", pady=6)
         ent_a = ttk.Entry(form, textvariable=var_a, width=22)
@@ -4807,7 +4743,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         def do_add():
             ch = fusions_svc.create_fusion(self.fusion_db, self.card_db, var_a.get(), var_b.get(), var_res.get())
             if not ch.ok:
-                messagebox.showerror("Error", ch.error.text, parent=dlg)
+                messagebox.showerror(t("common.error"), ch.error.text, parent=dlg)
                 return
 
             item_id = self.fusions_tree.insert("", 0, values=ch.row.values())
@@ -4815,11 +4751,11 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             self.fusions_tree.see(item_id)
             self._on_fusion_selected()
 
-            self.fusions_count_var.set(f"Fusiones: {len(self.fusion_db.fusions):,}")
+            self.fusions_count_var.set(t("fusions.add_fusion_dialog_3", count=len(self.fusion_db.fusions)))
             self.status_var.set(ch.status_message)
             self.log(ch.status_message)
             dlg.destroy()
-            messagebox.showinfo("Fusión Creada", ch.dialog_text)
+            messagebox.showinfo(t("common.fusion_creada"), ch.dialog_text)
 
         btn_bar = ttk.Frame(dlg)
         btn_bar.pack(fill=tk.X, padx=20, pady=16)
@@ -4830,7 +4766,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         """Modal dialog to change the outcome card of the selected fusion."""
         sel = self.fusions_tree.selection()
         if not sel:
-            messagebox.showinfo("Atención", "Por favor selecciona una fusión en la lista primero.")
+            messagebox.showinfo(t("common.atencion"), t("fusions.edit_fusion_dialog_2"))
             return
 
         item = self.fusions_tree.item(sel[0])
@@ -4880,13 +4816,13 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             if cid:
                 lbl_res.configure(text=f"#{cid:03d} {self.get_card_display_name(cid)}")
             else:
-                lbl_res.configure(text="No identificada")
+                lbl_res.configure(text=t("fusions.edit_fusion_dialog_3"))
         ent_res.bind("<KeyRelease>", update_res)
 
         def do_save():
             ch = fusions_svc.change_result(self.fusion_db, self.card_db, cid_a, cid_b, var_res.get())
             if not ch.ok:
-                messagebox.showerror("Error", ch.error.text, parent=dlg)
+                messagebox.showerror(t("common.error"), ch.error.text, parent=dlg)
                 return
 
             self.fusions_tree.item(sel[0], values=ch.row.values())
@@ -4896,7 +4832,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
             self.status_var.set(ch.status_message)
             self.log(ch.status_message)
             dlg.destroy()
-            messagebox.showinfo("Fusión Actualizada", ch.dialog_text)
+            messagebox.showinfo(t("common.fusion_actualizada"), ch.dialog_text)
 
         btn_bar = ttk.Frame(dlg)
         btn_bar.pack(fill=tk.X, padx=20, pady=16)
@@ -4907,7 +4843,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         """Deletes the currently selected fusion."""
         sel = self.fusions_tree.selection()
         if not sel:
-            messagebox.showinfo("Atención", "Por favor selecciona una fusión en la lista primero.")
+            messagebox.showinfo(t("common.atencion"), t("fusions.edit_fusion_dialog_2"))
             return
 
         item = self.fusions_tree.item(sel[0])
@@ -4923,14 +4859,14 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         except (ValueError, IndexError):
             return
 
-        confirm = messagebox.askyesno("Confirmar Eliminación", fusions_svc.delete_confirm_text(self.card_db, cid_a, cid_b))
+        confirm = messagebox.askyesno(t("common.confirmar_eliminacion_2"), fusions_svc.delete_confirm_text(self.card_db, cid_a, cid_b))
         if not confirm:
             return
 
         ch = fusions_svc.delete_fusion(self.fusion_db, self.card_db, cid_a, cid_b)
         if ch.ok:
             self.fusions_tree.delete(sel[0])
-            self.fusions_count_var.set(f"Fusiones: {len(self.fusion_db.fusions):,}")
+            self.fusions_count_var.set(t("fusions.add_fusion_dialog_3", count=len(self.fusion_db.fusions)))
             self.status_var.set(ch.status_message)
             self.log(ch.status_message)
             first_items = self.fusions_tree.get_children()
@@ -4940,11 +4876,8 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
     def _on_import_mod_dialog(self):
         if not messagebox.askyesno(
-            "Importar MOD completo",
-            "Esto importa TODO el contenido del mod a la suite: cartas, fusiones, drops y mazos (pool Deck), "
-            "mazo inicial y la arte (solo para vista previa).\n\n"
-            "Se SOBRESCRIBEN tus ediciones actuales no compiladas.\n"
-            "No se escribe nada en ninguna ISO hasta que compiles.\n\n¿Continuar?"
+            t("common.importar_mod_completo"),
+            t("load.import_mod_dialog_2")
         ):
             return
         path = filedialog.askopenfilename(
@@ -4954,7 +4887,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         if not path:
             return
 
-        self.status_var.set(f"Importando assets de {os.path.basename(path)}...")
+        self.status_var.set(t("load.import_mod_dialog_3", basename=os.path.basename(path)))
         self.progress_bar.configure(mode="indeterminate")
         self.progress_bar.start(10)
 
@@ -4967,10 +4900,10 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 def on_done():
                     self.progress_bar.stop()
                     self.progress_bar.configure(mode="determinate", value=100)
-                    drop_fmt = "16-bit (Vanilla/mods)" if res.drop_is_16bit else "8-bit (Vanilla/Estándar)"
-                    self.status_var.set(f"¡Importación completa! 722 cartas, {f_count:,} fusiones, {drop_count} drops, {s_count} starter slots.")
-                    self.fusions_count_var.set(f"Fusiones: {f_count:,}")
-                    self.log(f"Importados con éxito datos de {os.path.basename(path)}.")
+                    drop_fmt = t("load.import_mod_dialog_4") if res.drop_is_16bit else t("load.import_mod_dialog_5")
+                    self.status_var.set(t("load.import_mod_dialog_6", f_count=f_count, drop_count=drop_count, s_count=s_count))
+                    self.fusions_count_var.set(t("load.async_load_base_iso_5", f_count=f_count))
+                    self.log(t("load.import_mod_dialog_8", basename=os.path.basename(path)))
                     self._restore_undo = None
                     self._update_restore_menus()
                     self._report_drop_layout_warnings()
@@ -4988,29 +4921,24 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                         self._on_opponent_selected()
                     self._render_current_card()
                     messagebox.showinfo(
-                        "Importación Completa de Mod",
-                        f"Se han importado con éxito todos los componentes de {os.path.basename(path)}:\n\n"
-                        f"• 722 Cartas (estadísticas, nombres, guardian stars, contraseñas y costes)\n"
-                        f"• {f_count:,} Recetas de fusión sincronizadas en las 7 arenas\n"
-                        f"• {drop_count} Tablas de recompensas (formato {drop_fmt})\n"
-                        f"• {s_count} Probabilidades del Mazo Inicial y Baúl\n"
-                        f"• Arte de cartas del mod: solo vista previa. NO se copia a la ISO (solo van las ilustraciones que asignes tú)."
+                        t("common.importacion_completa_de_mod"),
+                        t("load.import_mod_dialog_10", basename=os.path.basename(path), f_count=f_count, drop_count=drop_count, drop_fmt=drop_fmt, s_count=s_count)
                     )
 
                 self.after(0, on_done)
             except Exception as e:
                 def on_error(err=e):
                     self.progress_bar.stop()
-                    self.status_var.set("Error al importar mod.")
-                    self.log(f"ERROR: {str(err)}")
-                    messagebox.showerror("Error al importar", f"Ocurrió un error al leer el mod:\n{str(err)}")
+                    self.status_var.set(t("load.import_mod_dialog_11"))
+                    self.log(t("load.load_original_iso_5", error=str(err)))
+                    messagebox.showerror(t("common.error_al_importar"), t("load.import_mod_dialog_14", error=str(err)))
                 self.after(0, on_error)
 
         threading.Thread(target=task, daemon=True).start()
 
     def _on_compile_rom(self):
         if not self.session.base_ready():
-            messagebox.showwarning("Atención", "Por favor carga una imagen ROM / ISO base primero.")
+            messagebox.showwarning(t("common.atencion"), t("build.compile_rom_2"))
             return
         self._export_check()
         if self.export_errors:
@@ -5029,18 +4957,15 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
         if self.original_snapshot is None:
             proceed = messagebox.askyesno(
-                "ISO original no cargada",
-                "No cargaste la ISO original (SLUS-01411).\n\n"
-                "El changelog solo mostrará tus ediciones respecto a la ISO/MOD cargada, "
-                "sin la comparación contra el juego original.\n\n"
-                "¿Compilar de todos modos? (Pulsa «No» para cancelar y usar «Cargar ISO Original».)"
+                t("common.iso_original_no_cargada"),
+                t("build.compile_rom_4")
             )
             if not proceed:
                 return
 
         build_notes = simpledialog.askstring(
-            "Notas del changelog (opcional)",
-            "Texto libre que irá al inicio del changelog de esta ROM\n(déjalo vacío si no quieres notas):",
+            t("common.notas_del_changelog_opcional"),
+            t("build.compile_rom_6"),
             parent=self
         ) or ""
         build_notes = self.session.compose_build_notes(build_notes, self.restore_events)
@@ -5048,7 +4973,7 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
         self._compiling = True
         self.compile_btn.configure(state=tk.DISABLED)
         self.progress_bar.configure(mode="determinate", value=0)
-        self.status_var.set("Iniciando compilación de la nueva ROM...")
+        self.status_var.set(t("build.compile_rom_7"))
 
         def update_prog(pct: float, text: str):
             self.after(0, lambda: self._on_build_progress(pct, text))
@@ -5060,11 +4985,8 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
 
             def show():
                 try:
-                    msg = ("La compilación detectó problemas ANTES de escribir la ISO:\n\n" +
-                           "\n".join(f"• {w}" for w in warnings[:12]) +
-                           (f"\n… y {len(warnings) - 12} más (ver Registro)." if len(warnings) > 12 else "") +
-                           "\n\n¿Compilar de todos modos?\n(Sí = grabar la ISO con estos problemas · No = cancelar y corregir)")
-                    answer["ok"] = bool(messagebox.askyesno("Advertencias de compilación", msg, icon="warning", default="no"))
+                    msg = (t("build.compile_rom_8", warnings="\n".join(f"• {w}" for w in warnings[:12]), more=t("build.more_warnings", n=len(warnings) - 12) if len(warnings) > 12 else ""))
+                    answer["ok"] = bool(messagebox.askyesno(t("common.advertencias_de_compilacion"), msg, icon="warning", default="no"))
                 finally:
                     done.set()
             self.after(0, show)
@@ -5089,39 +5011,34 @@ El juego guarda 4 tablas de 722 pesos por duelista. Tres son drops y una es su M
                 if res.blocked:
                     def on_blocked():
                         self._set_compile_idle()
-                        self.status_var.set("Exportación bloqueada: no se escribió nada.")
-                        messagebox.showerror("Exportación bloqueada", "\n".join(f"• {e}" for e in res.errors[:20]))
+                        self.status_var.set(t("build.compile_rom_10"))
+                        messagebox.showerror(t("common.exportacion_bloqueada"), "\n".join(f"• {e}" for e in res.errors[:20]))
                     self.after(0, on_blocked)
                     return
 
                 if res.aborted:
                     def on_abort():
                         self._set_compile_idle()
-                        self.status_var.set("Compilación cancelada por advertencias: no se escribió nada.")
+                        self.status_var.set(t("build.compile_rom_12"))
                     self.after(0, on_abort)
                     return
 
                 def on_success():
                     self._set_compile_idle()
-                    self.status_var.set("¡Nueva ROM PS1 compilada" + (" (con advertencias aceptadas)" if res.warnings else "") + "!")
-                    self.log(f"Compilación finalizada: {res.output_iso} ({res.output_bin}, {res.output_cue})")
+                    self.status_var.set(t("build.compile_rom_13", accepted=t("build.accepted_warnings") if res.warnings else ""))
+                    self.log(t("build.compile_rom_14", output_iso=res.output_iso, output_bin=res.output_bin, output_cue=res.output_cue))
                     messagebox.showinfo(
-                        "Compilación Exitosa",
-                        f"¡Tu nueva ROM ha sido generada exitosamente!\n\n"
-                        f"• ISO: {os.path.basename(res.output_iso)}\n"
-                        f"• CUE: {os.path.basename(res.output_cue)}\n"
-                        f"• Changelog: {os.path.basename(res.output_changelog) if res.output_changelog else '(no generado)'}\n"
-                        f"• Sectores recalculados con paridades EDC y Reed-Solomon L-EC.\n\n"
-                        f"¡Ya puedes abrirla en DuckStation, ePSXe o RetroArch!"
+                        t("common.compilacion_exitosa"),
+                        t("build.compile_rom_16", iso=os.path.basename(res.output_iso), cue=os.path.basename(res.output_cue), changelog=os.path.basename(res.output_changelog) if res.output_changelog else t("build.changelog_not_generated"))
                     )
 
                 self.after(0, on_success)
             except Exception as e:
                 def on_error(err=e):
                     self._set_compile_idle()
-                    self.status_var.set("Error durante la compilación.")
-                    self.log(f"ERROR: {str(err)}")
-                    messagebox.showerror("Error al compilar", f"Fallo al compilar la imagen:\n{str(err)}")
+                    self.status_var.set(t("build.compile_rom_17"))
+                    self.log(t("build.compile_rom_18", error=str(err)))
+                    messagebox.showerror(t("common.error_al_compilar"), t("build.compile_rom_20", error=str(err)))
                 self.after(0, on_error)
 
         threading.Thread(target=task, daemon=True).start()
