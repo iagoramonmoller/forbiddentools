@@ -243,34 +243,7 @@ Project.extractResult = async function (res, out) {
   if (r === "open") await Project.openPath(res.path);
 };
 
-/* ---------------------------------------------------------------- generar nueva ROM (diálogo simple; etapa 7 lo amplía) */
-Project.generate = async function () {
-  if (!app.state.iso_loaded) return;
-  const status = el("div", { class: "stack" });
-  const body = el("div", { class: "stack" }, t("ui.dialog.generate.body"), pathBox(app.state.default_output_path), status);
-  const run = async (close, btn) => {
-    const out = await api().choose_rom_output();
-    if (!out) return;
-    const bar = UI.progress(0, { label: t("ui.dialog.generate.running"), detail: "" });
-    status.replaceChildren(bar);
-    progressHandler = (p) => { if (p.op === "generate") bar.set(p.value, null, Math.round(p.value) + "%"); };
-    modal.modal.querySelectorAll(".modal-foot .btn").forEach(b => { b.disabled = true; });
-    const res = await api().generate_rom(out);
-    progressHandler = null;
-    const closeBtn = UI.button(t("ui.common.close"), { kind: "primary", onclick: () => close(null) });
-    const lines = (items) => el("ul", { class: "plain small" }, (items || []).map(x => el("li", {}, String(x))));
-    if (res.ok) status.replaceChildren(UI.banner("success", t("ui.dialog.generate.done")), pathBox(res.iso));
-    else if (res.motivo === "blocked") status.replaceChildren(UI.banner("error", t("ui.dialog.generate.blocked")), lines(res.issues));
-    else if (res.motivo === "warnings") status.replaceChildren(UI.banner("warn", t("ui.dialog.generate.warnings")), lines(res.warnings));
-    else status.replaceChildren(UI.banner("error", t("ui.dialog.generate.failed", { error: res.error || res.motivo || "" })));
-    modal.modal.querySelector(".modal-foot").replaceChildren(closeBtn);
-    closeBtn.focus();
-  };
-  const modal = UI.modal({
-    title: t("ui.dialog.generate.title"), body, closeLabel: t("ui.common.close"),
-    buttons: [{ label: t("ui.common.cancel"), kind: "secondary", value: "cancel" }, { label: t("ui.dialog.generate.run"), kind: "primary", onclick: run }],
-  });
-};
+/* La generación de la ROM vive en generate.js (Project.generate se asigna allí). */
 
 /* ---------------------------------------------------------------- pantalla */
 Project.render = function () {

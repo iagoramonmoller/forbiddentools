@@ -317,3 +317,29 @@ ul.plain.small { font-size: 12px; }
 .log-row.error, .log-row.error .lt, .log-row.error .lv { color: #f08a8a; }
 .log-empty { color: #a99b88; }
 .screen.has-panels .toolbar .search { flex: 1; }
+
+/* ---------- Generación de la ROM ---------- */
+.gen-rows { display: flex; flex-direction: column; }
+.gen-rows.boxed { background: var(--soft); border: 1px solid var(--border); border-radius: 10px; max-height: 260px; overflow: auto; }
+.gen-row { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 6px 0; border-bottom: 1px solid var(--border-soft); }
+.gen-rows.boxed .gen-row { padding: 9px 12px; }
+.gen-row:last-child { border-bottom: 0; }
+.gen-label { flex: 1; min-width: 0; font-weight: 600; }
+.gen-label.plain { font-weight: 500; }
+.gen-label.wrap, .gen-detail.wrap { white-space: normal; overflow-wrap: anywhere; }
+.gen-detail { color: var(--text-2); font-size: 12.5px; text-align: right; }
+.gen-row.stack-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+.gen-row.stack-row .gen-detail { text-align: left; font-size: 12.5px; }
+.gen-mark { width: 16px; flex: none; text-align: center; font-weight: 700; }
+.gen-mark.ok, .gen-mark.done { color: var(--ok-text); }
+.gen-mark.warn { color: var(--warn-text); }
+.gen-mark.error { color: var(--error); }
+.gen-mark.active { color: var(--accent); }
+.gen-mark.pending { color: var(--text-2); }
+.gen-row.pending .gen-label { font-weight: 500; color: var(--text-2); }
+.gen-folder-row { display: flex; gap: 8px; align-items: flex-end; }
+.gen-folder-row .field { flex: 1; min-width: 0; }
+.gen-files { display: grid; gap: 6px; padding: 12px 14px; background: var(--soft); border: 1px solid var(--border); border-radius: 10px; }
+.gen-file { display: flex; justify-content: space-between; gap: 12px; }
+.gen-file span { color: var(--text-2); font-size: 12.5px; }
+.gen-sha { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: var(--text-2); }

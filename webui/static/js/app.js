@@ -140,6 +140,7 @@ window.onBackendEvent = async function (event, payload) {
   if (event === "state") { app.state = payload; app.cardNames = null; CardView.cache.clear(); renderAll(); go(app.route); }
   if (event === "dirty") { app.state = Object.assign({}, app.state, { dirty: payload.dirty, project_path: payload.project_path, project_name: payload.project_name }); renderTopbar(); }
   if (event === "log") LogScreen.onEntry(payload);
+  if (event === "generate") Generate.onEvent(payload);
   if (event === "progress" && progressHandler) progressHandler(payload);
   if (event === "close_requested") Project.onCloseRequested();
 };
