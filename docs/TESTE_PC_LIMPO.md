@@ -5,7 +5,7 @@ Para o teste, copie a pasta **inteira** `FM_Suite` (o `.exe` não funciona sozin
 
 ## A. PC com WebView2 (Windows 11, ou Windows 10 com o Edge atual)
 1. Abra `FM_Suite.exe` com dois cliques. A janela «Forbidden Tools» deve aparecer em poucos segundos (1–5 s), sem janela preta de console.
-2. Confira: logo, fonte Inter, ícones e bandeiras PT/EN/ES aparecem (nada depende de internet; pode testar com o Wi‑Fi desligado). Troque o idioma e veja os textos mudarem.
+2. Confira o **ícone**: o `.exe` no Explorer, a janela na barra de tarefas e o Alt+Tab devem mostrar a mão com a engrenagem (Forbidden Tools), não o ícone genérico do Windows. Se a barra ainda mostrar o ícone antigo, é o cache de ícones do Explorer: reinicie o Explorer ou copie o `.exe` para outra pasta. Confira também: logo, fonte Inter, ícones e bandeiras PT/EN/ES aparecem (nada depende de internet; pode testar com o Wi‑Fi desligado). Troque o idioma e veja os textos mudarem.
 3. **Carregar ISO original** → escolha `Vanilla.img`. O selo deve ficar «Base: ISO Vanilla» e os módulos se destravam.
 4. Edite algo (ex.: ATK de uma carta), **Gerar nova ROM**, escolha uma pasta e conclua. A janela de resultado mostra os arquivos e o SHA-256.
 5. Verificação automática do build de referência (sem usar a interface). No PowerShell, dentro da pasta `FM_Suite`:
@@ -15,6 +15,20 @@ Para o teste, copie a pasta **inteira** `FM_Suite` (o `.exe` não funciona sozin
    Abre uma caixa com o resultado e grava `C:\Temp\selftest\selftest.txt`. Esperado: `OK: igual ao build de referência.` com SHA-256
    `574400d34a8947cb2d03cafe0a2b8276f1ec9b38585c4ee7d884197a74627605` (tamanho 517 872 768 bytes). Acrescente `--quiet` para não mostrar a caixa.
 6. Preferências e registro ficam em `%APPDATA%\ForbiddenTools\` (nunca na pasta do `.exe`): `error.log` (vazio se tudo correu bem) e `webview\` (dados do navegador embutido). Para um teste isolado, defina `FM_SUITE_CONFIG_DIR` apontando para outra pasta.
+
+## A2. Gerar um patch e aplicá-lo como jogador (aplicador `.bps`)
+Este fluxo vale para quem recebe o patch de outra pessoa e **não tem** a suite.
+1. Na suite, abra **Gerar nova ROM**, marque **Exportar patch (.bps e manifest.json)** e **Incluir o aplicador (.exe) ao lado do patch**. Ao terminar, a pasta `<nome>_patch\` contém: `<nome>.bps`, `<nome>.manifest.json` e `FM_Patcher.exe` (+ pasta `_internal`). A janela de resultado mostra «ROM gerada e verificada» com as conferências (tamanho, ISO 9660, EDC/ECC dos setores alterados, só SLUS/WA_MRG/SU.MRG alterados e SHA-256).
+2. Copie a pasta do patch **inteira** para o outro PC (pode zipar). Nesse PC não é preciso ter Python, WebView2 nem a suite.
+3. Abra `FM_Patcher.exe` (o `.bps` ao lado é detectado sozinho). Escolha a imagem **Vanilla `.bin` de 2352 bytes por setor** (a mesma usada para gerar o patch). O programa confere tamanho, CRC32, SHA-1 e SHA-256 e mostra uma mensagem clara se a imagem for outra (inclusive um `.iso` de 2048 bytes por setor).
+4. **Aplicar patch**: barra de progresso, verificação do hash do resultado e gravação de `<nome>.bin` + `<nome>.cue` na pasta escolhida (padrão: ao lado da Vanilla). Se o hash final não bater com o manifest, **nada** é gravado.
+5. Teste sem interface (útil para automatizar), dentro da pasta do aplicador:
+   ```powershell
+   .\FM_Patcher.exe --apply "C:\patch\ref.bps" "C:\caminho\Vanilla.img" "C:\Temp\saida"
+   ```
+   Grava `C:\Temp\saida\ref.bin`, `ref.cue` e `aplicador.txt` (resultado). Esperado para a build de referência: SHA-256 `574400d3…7605`.
+6. O aplicador **não usa rede** e tem interface em PT/EN/ES (caixa «Idioma», padrão: idioma do Windows).
+7. Se o aplicador fechar com uma caixa «Unhandled exception», anote o texto dela (é o traceback do PyInstaller) e envie junto com o `.bps` e o `.manifest.json`.
 
 ## B. PC sem WebView2
 1. Para simular em um PC que **tem** WebView2, sem desinstalar nada:
