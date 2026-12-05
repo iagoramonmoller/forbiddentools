@@ -14,7 +14,11 @@ APP_DIR_NAME = "ForbiddenTools"
 FILE_NAME = "config.json"
 LANGUAGES = ("pt", "en", "es")
 THEMES = ("light", "dark")
-DEFAULTS: Dict[str, Any] = {"language": "pt", "theme": "light", "remember_session": True, "last_iso": ""}
+# Geración: carpeta de salida por defecto ("" = la carpeta de la ISO original), exportar el parche BPS por defecto, incluir el
+# aplicador junto al parche, comprobar la firma de la base antes de generar y verificar la imagen al terminar.
+GEN_DEFAULTS: Dict[str, Any] = {"gen_folder": "", "gen_export_patch": False, "gen_include_patcher": True,
+                                "gen_verify_before": True, "gen_verify_after": True}
+DEFAULTS: Dict[str, Any] = {"language": "pt", "theme": "light", "remember_session": True, "last_iso": "", **GEN_DEFAULTS}
 _ALWAYS_SAVED = ("language", "theme")   # las demás claves solo se escriben cuando se cambian
 ENV_DIR = "FM_SUITE_CONFIG_DIR"
 
@@ -52,6 +56,9 @@ def load_prefs() -> Dict[str, Any]:
             prefs["remember_session"] = data["remember_session"]
         if isinstance(data.get("last_iso"), str):
             prefs["last_iso"] = data["last_iso"]
+        for key, default in GEN_DEFAULTS.items():
+            if isinstance(data.get(key), type(default)):
+                prefs[key] = data[key]
     return prefs
 
 
@@ -64,7 +71,7 @@ def _stored() -> Dict[str, Any]:
 
 
 def save_prefs(**changes: Any) -> Dict[str, Any]:
-    """Actualiza (y valida) idioma, tema, «recordar sesión» y última ISO, y escribe el archivo. Devuelve las preferencias resultantes."""
+    """Actualiza (y valida) idioma, tema, «recordar sesión», última ISO y las preferencias de generación (``gen_*``), y escribe el archivo. Devuelve las preferencias resultantes."""
     prefs = load_prefs()
     if "language" in changes:
         if changes["language"] not in LANGUAGES:
@@ -82,9 +89,14 @@ def save_prefs(**changes: Any) -> Dict[str, Any]:
         if not isinstance(changes["last_iso"], str):
             raise ValueError(f"last_iso={changes['last_iso']!r}")
         prefs["last_iso"] = changes["last_iso"]
+    for key, default in GEN_DEFAULTS.items():
+        if key in changes:
+            if not isinstance(changes[key], type(default)):
+                raise ValueError(f"{key}={changes[key]!r}")
+            prefs[key] = changes[key]
     stored = _stored()
     to_write = {k: prefs[k] for k in _ALWAYS_SAVED}
-    for k in ("remember_session", "last_iso"):
+    for k in ("remember_session", "last_iso", *GEN_DEFAULTS):
         if k in stored or k in changes:
             to_write[k] = prefs[k]
     path = config_path()

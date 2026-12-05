@@ -459,6 +459,27 @@ const Prefs = (() => {
     UI.toast("success", t("ui.prefs.reset_done"));
   }
 
+  /* Card «Geração»: opciones por defecto del formulario de generación (se guardan al cambiar). */
+  function genCard(root) {
+    const save = async (changes) => { S.p = await api().prefs_set_generation(changes); draw(root); };
+    const chk = (id, label, key, disabled) => {
+      const c = UI.checkbox(label, { checked: S.p[key], disabled: !!disabled, onchange: (val) => save({ [key]: val }) });
+      c.input.id = id;
+      return c;
+    };
+    const pick = UI.button(t("ui.prefs.gen_pick"), { kind: "secondary", id: "prefs-gen-pick", onclick: async () => {
+      const p = await api().choose_output_folder(S.p.gen_folder);
+      if (p) await save({ gen_folder: p });
+    } });
+    const clear = UI.button(t("ui.prefs.gen_clear"), { kind: "ghost", id: "prefs-gen-clear", disabled: !S.p.gen_folder, onclick: () => save({ gen_folder: "" }) });
+    return el("div", { class: "card", id: "prefs-gen" }, el("h2", {}, t("ui.prefs.gen_title")),
+      setRow(t("ui.prefs.gen_folder"), el("div", { class: "row tight" }, pick, clear), el("span", { id: "prefs-gen-folder" }, S.p.gen_folder || t("ui.prefs.gen_folder_none"))),
+      setRow(t("ui.prefs.gen_patch"), chk("prefs-gen-patch", t("ui.prefs.on"), "gen_export_patch")),
+      setRow(t("ui.prefs.gen_patcher"), chk("prefs-gen-patcher", t("ui.prefs.on"), "gen_include_patcher", !S.p.patcher_available)),
+      setRow(t("ui.prefs.gen_verify_before"), chk("prefs-gen-before", t("ui.prefs.on"), "gen_verify_before")),
+      setRow(t("ui.prefs.gen_verify_after"), chk("prefs-gen-after", t("ui.prefs.on"), "gen_verify_after")));
+  }
+
   function draw(root) {
     const themeCard = (val, label, dot) => el("button", { type: "button", class: "theme-card " + val, "data-theme-pick": val, "aria-pressed": String(app.state.theme === val),
       onclick: () => setTheme(val) }, el("div", { class: "theme-swatch" }, el("span", { class: "dot", style: "background:" + dot })), el("span", {}, label));
@@ -468,7 +489,8 @@ const Prefs = (() => {
     const left = el("div", { class: "stack" },
       el("div", { class: "card" }, el("h2", {}, t("ui.prefs.appearance")),
         el("div", { class: "theme-pick" }, themeCard("light", t("ui.theme.light"), "#942d34"), themeCard("dark", t("ui.theme.dark"), "#e0aa3e")),
-        setRow(t("ui.prefs.language"), lang)));
+        setRow(t("ui.prefs.language"), lang)),
+      genCard(root));
 
     const v = S.vanilla;
     const verTag = v && v.remembered ? UI.tag(v.ok ? t("ui.prefs.tag_vanilla") : t("ui.prefs.tag_invalid"), v.ok ? "accent" : "warn") : null;

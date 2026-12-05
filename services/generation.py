@@ -1,26 +1,40 @@
 """Generación de la ROM (sin Tkinter): validación previa, traducción de los mensajes del núcleo, trabajo en hilo y resultado.
 
-El núcleo (``core.builder``) no se toca. Sus avisos y errores salen en español: aquí se reconocen los patrones conocidos y
+El núcleo (``core.builder``) solo se tocó para poder cancelar (``docs/CORE_CANCELAR.md``). Sus avisos y errores salen en español: aquí se reconocen los patrones conocidos y
 se devuelven con una clave del catálogo (``gen.*``); lo que no se reconoce se entrega tal cual y se anota en
-``docs/GERACAO_MENSAGENS_NAO_MAPEADAS.md``. El núcleo no admite cancelar una compilación en marcha (solo decidir ante las
-advertencias), por eso no hay «cancelar» durante la escritura.
+``docs/GERACAO_MENSAGENS_NAO_MAPEADAS.md``.
+
+La compilación escribe en una carpeta temporal dentro de la carpeta de salida y solo al final (tras verificar y exportar el
+parche, si se pidieron) mueve los archivos a su sitio con ``os.replace``: un fallo o una cancelación no dejan nada a medias.
 """
 import hashlib
 import json
 import os
 import re
+import shutil
+import tempfile
 import threading
 import unicodedata
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
+from core.cdrom import BuildCancelled
+
+from services import bps
 from services import cards as cards_svc
 from services import i18n
+from services import patcher_pack
+from services import patchexport
+from services import prefs as prefs_svc
+from services import vanilla
+from services import verify_image
 from services.i18n import msg, t
 from services.project_flow import ProjectFlow
 
-STAGES = ("prepare", "write", "edc", "files")
-_STAGE_FROM = ((0.92, "files"), (0.78, "edc"), (0.50, "write"), (0.0, "prepare"))
-WRITE_STARTS_AT = 0.78          # a partir de aquí el núcleo ya escribe en disco
+STAGES = ("prepare", "write", "edc", "verify", "patch")     # verify y patch solo salen si se pidieron
+_STAGE_FROM = ((0.78, "edc"), (0.50, "write"), (0.0, "prepare"))   # etapas del núcleo (avance 0..1)
+TMP_PREFIX = ".fm_tmp_"
+PATCH_DIR_SUFFIX = "_patch"
 _BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 IMAGE_EXTS = (".bin", ".iso")
 
@@ -166,13 +180,19 @@ def output_path(folder: str, name: str) -> Dict[str, Any]:
     return {"ok": True, "path": os.path.join(folder, stem + ".bin"), "stem": stem}
 
 
-def existing_files(path: str) -> List[str]:
-    """Archivos de salida que ya existen y la compilación sobrescribiría (.bin, .iso, .cue y el changelog)."""
+def existing_files(path: str, options: Optional["GenOptions"] = None) -> List[str]:
+    """Archivos de salida que ya existen y se sobrescribirían: .bin/.iso/.cue y changelog (si se graba la imagen) y la carpeta del
+    parche (si se exporta). Sin ``options`` se asume solo la imagen."""
+    o = options or GenOptions()
     stem = os.path.splitext(path)[0]
-    cands = [stem + ".bin", stem + ".iso", stem + ".cue"]
-    cands += [os.path.join(os.path.dirname(path), n) for n in os.listdir(os.path.dirname(path) or ".")
-              if n.lower().startswith(os.path.basename(stem).lower() + "_changelog")] if os.path.isdir(os.path.dirname(path) or ".") else []
-    return [os.path.basename(p) for p in cands if os.path.exists(p)]
+    folder = os.path.dirname(path) or "."
+    cands = [stem + ".bin", stem + ".iso", stem + ".cue"] if o.write_image else []
+    if os.path.isdir(folder):
+        cands += [os.path.join(folder, n) for n in os.listdir(folder)
+                  if n.lower().startswith(os.path.basename(stem).lower() + "_changelog")]
+    if o.export_patch:
+        cands.append(patch_folder(path))
+    return [os.path.basename(p) + (os.sep if os.path.isdir(p) else "") for p in cands if os.path.exists(p)]
 
 
 # ---------------------------------------------------------------- validación previa
@@ -204,38 +224,124 @@ def precheck(flow: ProjectFlow) -> Dict[str, Any]:
          "detail": (str(msg("gen.check_text_bytes", needed=number(cap["needed"]), capacity=number(cap["capacity"]))) if cap["capacity"] else "")
                    + ((" · " + str(msg("gen.check_text_over"))) if cap["over"] or cap["status"] != "ok" else "")},
     ]
-    return {"ok": True, "items": items, "blocked": issues, "name": suggest_name(flow), "folder": default_folder(flow)}
+    p = prefs_svc.load_prefs()
+    folder = p.get("gen_folder") or ""
+    if not (folder and os.path.isdir(folder)):
+        folder = default_folder(flow)        # carpeta de salida por defecto de Preferencias; si no existe, la de la ISO original
+    opts = options_from(prefs=p)
+    return {"ok": True, "items": items, "blocked": issues, "name": suggest_name(flow), "folder": folder,
+            "options": {"write_image": True, "export_patch": opts.export_patch, "include_patcher": bool(p.get("gen_include_patcher", True)),
+                        "verify_after": opts.verify_after, "verify_before": opts.verify_before},
+            "patcher_available": patcher_pack.available()}
 
 
 # ---------------------------------------------------------------- resultado
-def describe_success(res: Dict[str, Any], out_path: str) -> Dict[str, Any]:
+def patch_folder(out_path: str) -> str:
+    return os.path.splitext(out_path)[0] + PATCH_DIR_SUFFIX
+
+
+def render_checks(checks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Filas de la verificación para el diálogo del resultado: ``{id, ok, label}`` (sin el hash, que va aparte)."""
+    rows = []
+    for c in checks:
+        if c["id"] == "size":
+            label = msg("gen.verify_size", size=size_text(c["size"])) if c["ok"] else msg("gen.verify_size_bad", size=size_text(c["size"]), expected=size_text(c["expected"]))
+        elif c["id"] == "iso":
+            label = msg("gen.verify_iso", files=c["files"]) if c["ok"] else msg("gen.verify_iso_bad")
+        elif c["id"] == "sectors":
+            label = msg("gen.verify_sectors", changed=number(c["changed"])) if c["ok"] else msg("gen.verify_sectors_bad", bad=number(c["bad"]), changed=number(c["changed"]))
+        elif c["id"] == "files":
+            label = msg("gen.verify_files") if c["ok"] else msg("gen.verify_files_bad", names=", ".join(c["outside"]) or "?")
+        else:
+            continue
+        rows.append({"id": c["id"], "ok": bool(c["ok"]), "label": str(label)})
+    return rows
+
+
+def describe_success(res: Dict[str, Any], out_path: str, sha256: str = "", extra_files: Optional[List[tuple]] = None) -> Dict[str, Any]:
     files = []
-    for kind, path in (("bin", res.get("bin")), ("iso", res.get("iso")), ("cue", res.get("cue")), ("changelog", res.get("changelog"))):
+    entries = [("bin", res.get("bin")), ("iso", res.get("iso")), ("cue", res.get("cue")), ("changelog", res.get("changelog"))]
+    for kind, path in entries + list(extra_files or []):
         if path and os.path.isfile(path) and not any(f["path"] == path for f in files):
             size = os.path.getsize(path)
             files.append({"kind": kind, "name": os.path.basename(path), "path": path, "size": size, "size_text": size_text(size)})
     main = next((f for f in files if f["kind"] in ("bin", "iso")), None)
-    digest = file_sha256(main["path"]) if main else ""
+    digest = sha256 or (file_sha256(main["path"]) if main else "")
     return {"ok": True, "files": files, "folder": os.path.dirname(out_path), "sha256": digest, "sha256_short": short_hash(digest),
-            "changelog": res.get("changelog") or "", "image": main["path"] if main else out_path}
+            "changelog": res.get("changelog") or "", "image": main["path"] if main else out_path,
+            "verified": False, "checks": [], "patch": None}
+
+
+@dataclass
+class GenOptions:
+    """Qué produce la generación. ``write_image``: .bin (+ .iso) y .cue; ``export_patch``: parche BPS + manifest.json en
+    ``<nombre>_patch``; ``include_patcher``: copia del aplicador junto al parche; ``verify_before``: firma de la base antes de
+    empezar; ``verify_after``: reabre la imagen y la comprueba."""
+    write_image: bool = True
+    export_patch: bool = False
+    include_patcher: bool = False
+    verify_before: bool = False
+    verify_after: bool = False
+
+    def normalized(self) -> "GenOptions":
+        if not self.write_image and not self.export_patch:
+            self.write_image = True
+        self.include_patcher = bool(self.include_patcher and self.export_patch and patcher_pack.available())
+        return self
+
+
+def options_from(form: Optional[Dict[str, Any]] = None, prefs: Optional[Dict[str, Any]] = None) -> GenOptions:
+    """Opciones a partir de las preferencias (``gen_*``) y de lo marcado en el formulario (que manda)."""
+    p = prefs if prefs is not None else prefs_svc.load_prefs()
+    f = form or {}
+    return GenOptions(write_image=bool(f.get("write_image", True)), export_patch=bool(f.get("export_patch", p.get("gen_export_patch", False))),
+                      include_patcher=bool(f.get("include_patcher", p.get("gen_include_patcher", True))),
+                      verify_before=bool(f.get("verify_before", p.get("gen_verify_before", True))),
+                      verify_after=bool(f.get("verify_after", p.get("gen_verify_after", True)))).normalized()
+
+
+class _Fail(Exception):
+    """Fallo de una etapa posterior al núcleo: ``text`` ya viene traducido; ``stage`` es la etapa de la barra."""
+
+    def __init__(self, text: str, stage: str, partial: bool = False):
+        super().__init__(text)
+        self.text, self.stage, self.partial = text, stage, partial
 
 
 class GenerationJob:
     """Una compilación en un hilo. ``emit`` recibe dicts ``{"phase": "progress"|"warnings"|"done", ...}``.
 
     Con advertencias el hilo se detiene hasta que ``decide(True|False)`` responde (igual que la GUI Tk: no se escribe nada
-    sin que el usuario elija continuar)."""
+    sin que el usuario elija continuar). ``cancel()`` interrumpe en cualquier etapa: se borra lo temporal y no se publica nada."""
 
     def __init__(self, flow: ProjectFlow, out_path: str, emit: Callable[[Dict[str, Any]], None], extra: Optional[Dict[str, Any]] = None,
-                 log: Optional[Callable[[str, str], None]] = None):
+                 log: Optional[Callable[[str, str], None]] = None, options: Optional[GenOptions] = None):
         self.flow, self.out_path, self.emit, self.extra = flow, out_path, emit, extra
         self.log = log or (lambda text, level="info": None)
+        self.options = (options or GenOptions()).normalized()
         self.thread: Optional[threading.Thread] = None
         self.last = 0.0
         self.result: Optional[Dict[str, Any]] = None
         self.warnings: List[Dict[str, Any]] = []
         self._answer = False
         self._event = threading.Event()
+        self._cancel = threading.Event()
+        self.stages = self.stage_list(self.options)
+        self._span = self._spans()
+        self._stage = STAGES[0]
+
+    @staticmethod
+    def stage_list(o: GenOptions) -> List[str]:
+        return ["prepare", "write", "edc"] + (["verify"] if o.verify_after and o.write_image else []) + (["patch"] if o.export_patch else [])
+
+    def _spans(self) -> Dict[str, tuple]:
+        """Tramo (inicio, fin) de la barra (0..1) de cada bloque: el núcleo ocupa lo que dejan la verificación y el parche."""
+        weights = {"core": 60.0, "verify": 10.0 if "verify" in self.stages else 0.0, "patch": 30.0 if "patch" in self.stages else 0.0}
+        total, start, out = sum(weights.values()), 0.0, {}
+        for k in ("core", "verify", "patch"):
+            out[k] = (start / total, (start + weights[k]) / total)
+            start += weights[k]
+        return out
 
     def start(self) -> None:
         self.thread = threading.Thread(target=self._run, name="rom-build", daemon=True)
@@ -249,10 +355,22 @@ class GenerationJob:
         self._answer = bool(proceed)
         self._event.set()
 
-    # -- hilo
+    def cancel(self) -> None:
+        self._cancel.set()
+        self.decide(False)
+
+    def _cancelled(self) -> bool:
+        return self._cancel.is_set()
+
+    # -- progreso
+    def _emit_progress(self, block: str, frac: float, stage: str) -> None:
+        a, b = self._span[block]
+        self._stage = stage
+        self.emit({"phase": "progress", "value": round((a + (b - a) * max(0.0, min(1.0, frac))) * 100, 1), "stage": stage})
+
     def _progress(self, value: float, _text: str) -> None:
         self.last = float(value)
-        self.emit({"phase": "progress", "value": round(self.last * 100, 1), "stage": stage_for(self.last)})
+        self._emit_progress("core", self.last, stage_for(self.last))
 
     def _ask(self, warnings: List[str]) -> bool:
         self.warnings = [translate(w) for w in warnings]
@@ -263,11 +381,26 @@ class GenerationJob:
         self._event.wait()
         return self._answer
 
+    # -- hilo
+    def _reference_path(self) -> str:
+        s = self.flow.session
+        mod = getattr(s, "imported_mod_path", "")
+        return mod if (mod and getattr(s.options, "import_cpu_ai", False) and os.path.isfile(mod)) else s.base_iso_path
+
+    def _check_base(self) -> None:
+        self.emit({"phase": "progress", "value": 0.0, "stage": "prepare"})
+        res = vanilla.check_vanilla(self.flow.session.base_iso_path)
+        if not res["ok"]:
+            raise _Fail(str(msg("gen.err_base_not_vanilla", path=self.flow.session.base_iso_path)), "prepare")
+
     def _run(self) -> None:
         self.log(str(msg("gen.log_start", path=self.out_path)), "info")
         try:
-            res = self.flow.generate_rom(self.out_path, progress_cb=self._progress, extra=self.extra, warning_cb=self._ask)
-            self.result = self._describe(res)
+            self.result = self._build()
+        except (BuildCancelled, bps.BpsCancelled, verify_image.VerifyCancelled):
+            self.result = {"ok": False, "motivo": "cancelled", "nothing_written": True}
+        except _Fail as exc:
+            self.result = {"ok": False, "motivo": "failed", "error": exc.text, "stage": exc.stage, "nothing_written": not exc.partial}
         except Exception as exc:  # noqa: BLE001  - el hilo nunca debe morir sin avisar a la pantalla
             self.result = self._failed(str(exc) or exc.__class__.__name__)
         r = self.result
@@ -275,20 +408,126 @@ class GenerationJob:
             self.log(str(msg("gen.log_done", path=r["image"])), "info")
         elif r.get("motivo") == "declined":
             self.log(str(msg("gen.log_declined")), "warn")
+        elif r.get("motivo") == "cancelled":
+            self.log(str(msg("gen.log_cancelled")), "warn")
         else:
             self.log(str(msg("gen.log_failed", error=r.get("error") or r.get("motivo", ""))), "error")
         self.emit({"phase": "done", "result": r})
 
-    def _failed(self, error: str) -> Dict[str, Any]:
-        written = self.last >= WRITE_STARTS_AT
-        return {"ok": False, "motivo": "failed", "error": translate_error(error)["text"], "stage": stage_for(self.last),
-                "nothing_written": not written}
+    def _build(self) -> Dict[str, Any]:
+        o = self.options
+        folder = os.path.dirname(os.path.abspath(self.out_path))
+        stem = os.path.splitext(os.path.basename(self.out_path))[0]
+        if o.verify_before:
+            self._check_base()
+        os.makedirs(folder, exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix=TMP_PREFIX, dir=folder)
+        try:
+            tmp_out = os.path.join(tmp, os.path.basename(self.out_path))
+            extra = dict(self.extra or {})
+            extra["cancel_cb"] = self._cancelled
+            res = self.flow.generate_rom(tmp_out, progress_cb=self._progress, extra=extra, warning_cb=self._ask)
+            if not res.get("ok"):
+                return self._describe_failure(res)
+            image = res.get("bin") or ""
+            local = bool(image) and os.path.dirname(os.path.abspath(image)) == os.path.abspath(tmp)
+            sha, checks = "", []
+            if "verify" in self.stages and local:
+                self._emit_progress("verify", 0.0, "verify")
+                vr = verify_image.verify_image(image, self._reference_path(), cancel=self._cancelled,
+                                               progress=lambda f: self._emit_progress("verify", f, "verify"))
+                sha, checks = vr["sha256"], render_checks(vr["checks"])
+                if not vr["ok"]:
+                    bad = next((c for c in checks if not c["ok"]), {"label": ""})
+                    raise _Fail(str(msg("gen.err_verify", check=bad["label"])), "verify")
+                self.log(str(msg("gen.log_verified", sha=short_hash(sha))), "info")
+            patch_info = None
+            tmp_patch = os.path.join(tmp, "patch")
+            if o.export_patch and local:
+                self._emit_progress("patch", 0.0, "patch")
+                os.makedirs(tmp_patch)
+                try:
+                    pe = patchexport.export_patch(self.flow.session.base_iso_path, image, tmp_patch, stem, cancel=self._cancelled,
+                                                  progress=lambda f: self._emit_progress("patch", f, "patch"))
+                except patchexport.PatchExportError:
+                    raise _Fail(str(msg("gen.err_patch")), "patch")
+                patch_info = pe
+                sha = sha or pe["manifest_data"]["output"]["sha256"]
+            if self._cancelled():
+                raise BuildCancelled()
+            return self._publish(res, tmp, folder, stem, sha, checks, patch_info)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
-    def _describe(self, res: Dict[str, Any]) -> Dict[str, Any]:
-        if res.get("ok"):
-            return describe_success(res, self.out_path)
+    def _publish(self, res: Dict[str, Any], tmp: str, folder: str, stem: str, sha: str, checks: List[Dict[str, Any]],
+                 patch_info: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """Último paso: mueve lo temporal a la carpeta de salida (reemplazando). Después de esto ya no se puede cancelar."""
+        o, done_paths = self.options, []
+        final = dict(res)
+
+        def place(src: str, dst: str) -> None:
+            try:
+                os.replace(src, dst)
+            except OSError as exc:
+                raise _Fail(str(msg("gen.err_publish", file=os.path.basename(dst), error=str(exc))), "edc", partial=bool(done_paths)) from exc
+            done_paths.append(dst)
+
+        def local(p: Any) -> bool:
+            return bool(p) and os.path.dirname(os.path.abspath(p)) == os.path.abspath(tmp)
+
+        try:
+            for key in ("bin", "iso", "cue", "changelog"):
+                p = res.get(key)
+                if not local(p):
+                    continue
+                if key != "changelog" and not o.write_image:
+                    final[key] = ""
+                    continue
+                dst = os.path.join(folder, os.path.basename(p))
+                place(p, dst)
+                final[key] = dst
+            extra_files: List[tuple] = []
+            patch_summary = None
+            if patch_info:
+                pdir = os.path.join(folder, stem + PATCH_DIR_SUFFIX)
+                os.makedirs(pdir, exist_ok=True)
+                for key, kind in (("patch", "patch"), ("manifest", "manifest")):
+                    dst = os.path.join(pdir, os.path.basename(patch_info[key]))
+                    place(patch_info[key], dst)
+                    extra_files.append((kind, dst))
+                patcher_exe = ""
+                if o.include_patcher:
+                    try:
+                        patcher_exe = patcher_pack.copy_to(pdir)[0]
+                    except OSError as exc:
+                        raise _Fail(str(msg("gen.err_publish", file=patcher_pack.EXE_NAME, error=str(exc))), "patch", partial=True) from exc
+                    extra_files.append(("patcher", patcher_exe))
+                patch_summary = {"folder": pdir, "patch": os.path.join(pdir, os.path.basename(patch_info["patch"])),
+                                 "patch_size": patch_info["patch_size"], "patch_size_text": size_text(patch_info["patch_size"]),
+                                 "patcher": bool(patcher_exe)}
+                self.log(str(msg("gen.log_patch", path=patch_summary["patch"], size=patch_summary["patch_size_text"])), "info")
+        except _Fail:
+            raise
+        out_path = self.out_path if o.write_image else os.path.join(folder, stem + ".bin")
+        desc = describe_success(final, out_path, sha256=sha, extra_files=extra_files)
+        desc["verified"] = bool(checks) and all(c["ok"] for c in checks)
+        desc["checks"] = checks
+        desc["patch"] = patch_summary
+        desc["folder"] = folder
+        desc["options"] = {"write_image": o.write_image, "export_patch": o.export_patch, "verify_after": "verify" in self.stages}
+        if not o.write_image:
+            desc["image"] = ""
+        return desc
+
+    def _failed(self, error: str) -> Dict[str, Any]:
+        return {"ok": False, "motivo": "failed", "error": translate_error(error)["text"], "stage": stage_for(self.last) if self._stage in
+                ("prepare", "write", "edc") else self._stage, "nothing_written": True}
+
+    def _describe_failure(self, res: Dict[str, Any]) -> Dict[str, Any]:
         motivo = res.get("motivo")
         if motivo == "warnings":
+            if self._cancelled():
+                return {"ok": False, "motivo": "cancelled", "nothing_written": True}
             return {"ok": False, "motivo": "declined", "nothing_written": True, "warnings": [w["text"] for w in self.warnings]}
         if motivo == "blocked":
             raw = res.get("issues") or []

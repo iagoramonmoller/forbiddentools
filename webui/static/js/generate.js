@@ -1,17 +1,18 @@
 "use strict";
 /* Generación de la ROM: validación previa, diálogo de salida, progreso, advertencias (continuar/volver), resultado, error y
    bloqueo. La compilación corre en un hilo del backend y avisa por el evento «generate» ({phase: progress|warnings|done}).
-   El núcleo no permite cancelar una compilación en marcha, por eso el diálogo de progreso no tiene «cancelar».
+   El diálogo de progreso tiene «cancelar» (pide confirmación; el backend borra lo temporal y no publica nada).
    Textos solo con t() y claves literales; nada se calcula aquí. Depende de components.js, project.js y app.js. */
 
 UI.icons.copy = "M9 9h10v10H9zM5 15V5h10";
 
 const Generate = (() => {
-  const STAGES = ["prepare", "write", "edc", "files"];
-  const S = { name: "", folder: "", stage: "", value: 0, bar: null, rows: {}, progress: null, doneResolve: null };
+  const S = { name: "", folder: "", stage: "", value: 0, bar: null, rows: {}, progress: null, doneResolve: null, stages: [],
+    options: { write_image: true, export_patch: false, include_patcher: false, verify_after: true }, patcherAvailable: false };
 
   const stageLabel = (id) => ({
-    prepare: t("ui.gen.stage_prepare"), write: t("ui.gen.stage_write"), edc: t("ui.gen.stage_edc"), files: t("ui.gen.stage_files"),
+    prepare: t("ui.gen.stage_prepare"), write: t("ui.gen.stage_write"), edc: t("ui.gen.stage_edc"),
+    verify: t("ui.gen.stage_verify"), patch: t("ui.gen.stage_patch"),
   })[id] || "";
   const markIcon = { ok: "✓", warn: "!", error: "×" };
   const lines = (rows) => el("div", { class: "gen-rows" }, rows.map(r => el("div", { class: "gen-row" + (r.cls ? " " + r.cls : "") },
@@ -24,7 +25,7 @@ const Generate = (() => {
     if (!app.state.iso_loaded) return;
     const pre = await api().generate_prepare();
     if (!pre.ok) return;
-    S.name = pre.name; S.folder = pre.folder;
+    S.name = pre.name; S.folder = pre.folder; S.options = pre.options; S.patcherAvailable = pre.patcher_available;
     if (pre.blocked.length) return blocked(pre.blocked.map(i => ({ label: i.area, detail: i.text, route: i.route })));
     return form(pre.items);
   }
@@ -54,13 +55,37 @@ const Generate = (() => {
       const p = await api().choose_output_folder(folder.input.value);
       if (p) { folder.input.value = p; S.folder = p; }
     } });
+    const O = S.options;
+    /* Siempre queda al menos una salida marcada: al desmarcar la última, esa casilla vuelve a marcarse. */
+    const optImage = UI.checkbox(t("ui.gen.opt_image"), { checked: O.write_image, onchange: (v) => {
+      O.write_image = v;
+      if (!v && !O.export_patch) { O.write_image = true; optImage.input.checked = true; }
+      sync();
+    } });
+    const optPatch = UI.checkbox(t("ui.gen.opt_patch"), { checked: O.export_patch, onchange: (v) => {
+      O.export_patch = v;
+      if (!v && !O.write_image) { O.export_patch = true; optPatch.input.checked = true; }
+      sync();
+    } });
+    const optPatcher = UI.checkbox(t("ui.gen.opt_patcher"), { checked: O.include_patcher && S.patcherAvailable, disabled: !S.patcherAvailable || !O.export_patch,
+      onchange: (v) => { O.include_patcher = v; } });
+    const optVerify = UI.checkbox(t("ui.gen.opt_verify"), { checked: O.verify_after, onchange: (v) => { O.verify_after = v; } });
+    optImage.input.id = "gen-opt-image"; optPatch.input.id = "gen-opt-patch"; optPatcher.input.id = "gen-opt-patcher"; optVerify.input.id = "gen-opt-verify";
+    const sync = () => {
+      optPatcher.input.disabled = !S.patcherAvailable || !O.export_patch;
+      optVerify.input.disabled = !O.write_image;
+      note.hidden = !(O.export_patch && !S.patcherAvailable);
+    };
+    const note = el("div", { class: "opt-note", id: "gen-opt-note" }, t("ui.gen.opt_patcher_missing"));
     const body = el("div", { class: "stack", id: "gen-form" },
       lines(items.map(i => ({ mark: i.status, label: i.label, detail: i.detail }))),
-      name, el("div", { class: "gen-folder-row" }, folder, pick), err,
+      name, el("div", { class: "gen-folder-row" }, folder, pick),
+      el("div", { class: "stack tight", id: "gen-options" }, el("div", { class: "opts-title" }, t("ui.gen.opts_title")), optImage, optPatch, optPatcher, optVerify, note), err,
       el("div", { class: "muted" }, t("ui.gen.files_note")));
+    sync();
     const run = async (close) => {
       S.name = name.input.value; S.folder = folder.input.value;
-      const chk = await api().generate_check_output(S.folder, S.name);
+      const chk = await api().generate_check_output(S.folder, S.name, S.options);
       if (!chk.ok) { err.textContent = chk.error; err.hidden = false; return; }
       err.hidden = true;
       if (chk.exists.length) {
@@ -86,11 +111,19 @@ const Generate = (() => {
       { label: t("ui.gen.replace"), kind: "primary", value: "replace", id: "gen-replace" }] });
   }
 
-  /* ---------------------------------------------------------------- progreso (sin «cancelar»: el núcleo no lo admite) */
+  /* ---------------------------------------------------------------- progreso con «cancelar» */
+  async function askCancel() {
+    const r = await UI.modal({ title: t("ui.gen.cancel_title"), body: el("div", { id: "gen-cancel-ask" }, t("ui.gen.cancel_body")), closeLabel: t("ui.common.close"), buttons: [
+      { label: t("ui.gen.cancel_keep"), kind: "secondary", value: false, id: "gen-cancel-keep" },
+      { label: t("ui.gen.cancel_yes"), kind: "primary", value: true, id: "gen-cancel-yes" }] });
+    if (r) { await api().generate_cancel(); }
+    return r;
+  }
+
   function progressDialog() {
     S.bar = UI.progress(S.value, { label: "", detail: "" });
     S.rows = {};
-    const list = el("div", { class: "gen-rows", id: "gen-stages" }, STAGES.map(id => {
+    const list = el("div", { class: "gen-rows", id: "gen-stages" }, S.stages.map(id => {
       const mark = el("span", { class: "gen-mark pending", "aria-hidden": "true" }, "○");
       const pct = el("span", { class: "gen-detail" });
       const label = el("span", { class: "gen-label" }, stageLabel(id));
@@ -99,14 +132,17 @@ const Generate = (() => {
       return row;
     }));
     paint();
-    S.progress = UI.modal({ title: t("ui.gen.running"), body: el("div", { class: "stack", id: "gen-progress" }, S.bar, list), dismissible: false });
+    S.progress = UI.modal({ title: t("ui.gen.running"), body: el("div", { class: "stack", id: "gen-progress" }, S.bar, list), dismissible: false,
+      buttons: [{ label: t("ui.common.cancel"), kind: "secondary", id: "gen-cancel", onclick: async (close, btn) => {
+        if (await askCancel()) { btn.disabled = true; btn.textContent = t("ui.gen.cancelling"); }
+      } }] });
   }
 
   function paint() {
     if (!S.bar) return;
     S.bar.set(S.value);
-    const cur = STAGES.indexOf(S.stage);
-    STAGES.forEach((id, i) => {
+    const cur = S.stages.indexOf(S.stage);
+    S.stages.forEach((id, i) => {
       const r = S.rows[id];
       if (!r) return;
       const state = i < cur ? "done" : i === cur ? "active" : "pending";
@@ -119,10 +155,11 @@ const Generate = (() => {
 
   async function begin() {
     S.stage = ""; S.value = 0;
-    const res = await api().generate_start(S.folder, S.name);
+    const res = await api().generate_start(S.folder, S.name, S.options);
     if (!res.ok) {
       return failed({ error: res.error || res.motivo || "", stage: "", nothing_written: true });
     }
+    S.stages = res.stages;
     progressDialog();
   }
 
@@ -150,22 +187,34 @@ const Generate = (() => {
 
   async function result(r) {
     if (r.ok) return done(r);
+    if (r.motivo === "cancelled") return cancelled();
     if (r.motivo === "declined") return form((await api().generate_prepare()).items || []);
     if (r.motivo === "blocked") return blocked((r.issues || []).map(text => ({ label: "", detail: text })));
     return failed(r);
   }
 
+  async function cancelled() {
+    const body = el("div", { class: "stack", id: "gen-cancelled" }, UI.banner("info", t("ui.gen.cancelled_body")));
+    await UI.modal({ title: t("ui.gen.cancelled_title"), body, closeLabel: t("ui.common.close"), buttons: [{ label: t("ui.gen.finish"), kind: "primary", value: "ok", id: "gen-finish" }] });
+  }
+
   async function done(r) {
+    const checks = (r.checks || []).length ? el("div", { class: "gen-rows boxed", id: "gen-checks" }, r.checks.map(c => el("div", { class: "gen-row" },
+      el("span", { class: "gen-mark " + (c.ok ? "ok" : "error"), "aria-hidden": "true" }, c.ok ? "✓" : "×"), el("span", { class: "gen-label plain wrap" }, c.label)))) : null;
     const body = el("div", { class: "stack", id: "gen-done" },
       el("div", { class: "gen-files" }, r.files.map(f => el("div", { class: "gen-file" }, el("strong", {}, f.name), el("span", {}, f.size_text)))),
+      checks,
       el("div", { class: "row tight" }, UI.tag(t("ui.gen.sha"), "warn"),
         el("code", { class: "gen-sha", id: "gen-sha", title: r.sha256 }, r.sha256_short),
         UI.button("", { kind: "ghost", icon: "copy", id: "gen-copy", onclick: () => copyText(r.sha256) })));
     const buttons = [{ label: t("ui.gen.open_folder"), kind: "secondary", value: "folder", id: "gen-open-folder" }];
+    if (r.patch) buttons.push({ label: t("ui.gen.open_patch_folder"), kind: "secondary", value: "patch", id: "gen-open-patch" });
     if (r.changelog) buttons.push({ label: t("ui.gen.open_changelog"), kind: "secondary", value: "changelog", id: "gen-open-changelog" });
     buttons.push({ label: t("ui.gen.finish"), kind: "primary", value: "ok", id: "gen-finish" });
-    const pick = await UI.modal({ title: t("ui.gen.done_title"), body, buttons, closeLabel: t("ui.common.close") });
+    const title = r.verified ? t("ui.gen.done_title_verified") : (r.options && !r.options.write_image ? t("ui.gen.done_title_patch") : t("ui.gen.done_title"));
+    const pick = await UI.modal({ title, body, buttons, closeLabel: t("ui.common.close"), wide: !!checks });
     if (pick === "folder") await api().open_path(r.folder);
+    else if (pick === "patch") await api().open_path(r.patch.folder);
     else if (pick === "changelog") await api().open_path(r.changelog);
   }
 

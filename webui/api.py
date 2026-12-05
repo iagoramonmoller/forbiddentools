@@ -16,6 +16,7 @@ from services import fusions as fusions_svc
 from services import danger as danger_svc
 from services import engine as engine_svc
 from services import generation as gen_svc
+from services import patcher_pack
 from services import i18n, logbook, opponents as opp_svc, prefs
 from services import preview as preview_svc
 from services import restore as restore_svc
@@ -238,7 +239,13 @@ class Api:
         p = prefs.load_prefs()
         return {"language": self._language, "theme": self._theme, "languages": list(prefs.LANGUAGES),
                 "themes": list(prefs.THEMES), "remember_session": p["remember_session"], "last_iso": p["last_iso"],
-                "config_folder": settings_svc.config_folder()}
+                "config_folder": settings_svc.config_folder(), "patcher_available": patcher_pack.available(),
+                **{k: p[k] for k in prefs.GEN_DEFAULTS}}
+
+    def prefs_set_generation(self, changes: Dict[str, Any]) -> Dict[str, Any]:
+        """Guarda preferencias de generación (solo claves ``gen_*`` válidas) y devuelve las preferencias resultantes."""
+        prefs.save_prefs(**{k: v for k, v in (changes or {}).items() if k in prefs.GEN_DEFAULTS})
+        return self.prefs_get()
 
     def prefs_vanilla_status(self) -> Dict[str, Any]:
         """Verifica en disco la ISO Vanilla recordada (lee 3 archivos de la imagen: se pide aparte para no frenar la pantalla)."""
@@ -406,24 +413,34 @@ class Api:
             return None
         return picked if isinstance(picked, str) else picked[0]
 
-    def generate_check_output(self, folder: str, name: str) -> Dict[str, Any]:
-        """Valida nombre y carpeta y lista los archivos que ya existen y se sobrescribirían."""
+    def generate_check_output(self, folder: str, name: str, options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Valida nombre y carpeta y lista los archivos que ya existen y se sobrescribirían (según lo que se va a producir)."""
         out = gen_svc.output_path(folder, name)
         if out["ok"]:
-            out["exists"] = gen_svc.existing_files(out["path"])
+            opts = gen_svc.options_from(options)
+            out["exists"] = gen_svc.existing_files(out["path"], opts)
+            out["stages"] = gen_svc.GenerationJob.stage_list(opts)
         return out
 
-    def generate_start(self, folder: str, name: str) -> Dict[str, Any]:
+    def generate_start(self, folder: str, name: str, options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Lanza la compilación en un hilo; el avance llega por ``emit("generate", {phase, ...})``."""
         if self._job is not None and self._job.thread is not None and self._job.thread.is_alive():
             return {"ok": False, "motivo": "busy"}
         out = gen_svc.output_path(folder, name)
         if not out["ok"]:
             return out
+        opts = gen_svc.options_from(options)
         self._job = gen_svc.GenerationJob(self._flow, out["path"], lambda ev: self.emit("generate", ev),
-                                          extra=self._title.build_extra(), log=self._log_line)
+                                          extra=self._title.build_extra(), log=self._log_line, options=opts)
         self._job.start()
-        return {"ok": True, "path": out["path"]}
+        return {"ok": True, "path": out["path"], "stages": self._job.stages}
+
+    def generate_cancel(self) -> bool:
+        """Cancela la generación en marcha (borra lo temporal y no publica nada)."""
+        if self._job is None or self._job.thread is None or not self._job.thread.is_alive():
+            return False
+        self._job.cancel()
+        return True
 
     def generate_decide(self, proceed: bool) -> bool:
         """Respuesta del diálogo de advertencias: continuar (True) o volver (False)."""
