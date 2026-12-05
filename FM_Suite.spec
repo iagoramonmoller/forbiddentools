@@ -19,6 +19,7 @@ datas = [
     (os.path.join(ROOT, "LICENSE"), "licenses"),
     (os.path.join(ROOT, "THIRD_PARTY_NOTICES.md"), "licenses"),
     (os.path.join(ROOT, "webui", "static", "fonts", "OFL.txt"), os.path.join("licenses", "Inter")),
+    (os.path.join(ROOT, "assets", "forbiddentools.ico"), "assets"),
 ]
 
 a = Analysis(
@@ -43,7 +44,7 @@ _common = dict(debug=False, bootloader_ignore_signals=False, strip=False,
                upx=False,            # UPX aumenta los falsos positivos de antivirus
                console=False,        # ventana sin consola; los errores van a %APPDATA%\<carpeta de la suite>\error.log
                disable_windowed_traceback=False,
-               icon=None)            # no hay .ico en el repositorio todavía
+               icon=os.path.join(ROOT, "assets", "forbiddentools.ico"))   # generado por tools/make_ico.py
 if ONEFILE:
     exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="FM_Suite_onefile", **_common)
 else:
