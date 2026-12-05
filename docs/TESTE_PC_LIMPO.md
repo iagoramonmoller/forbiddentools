@@ -18,7 +18,7 @@ Para o teste, copie a pasta **inteira** `FM_Suite` (o `.exe` não funciona sozin
 
 ## A2. Gerar um patch e aplicá-lo como jogador (aplicador `.bps`)
 Este fluxo vale para quem recebe o patch de outra pessoa e **não tem** a suite.
-1. Na suite, abra **Gerar nova ROM**, marque **Exportar patch (.bps e manifest.json)** e **Incluir o aplicador (.exe) ao lado do patch**. Ao terminar, a pasta `<nome>_patch\` contém: `<nome>.bps`, `<nome>.manifest.json` e `FM_Patcher.exe` (+ pasta `_internal`). A janela de resultado mostra «ROM gerada e verificada» com as conferências (tamanho, ISO 9660, EDC/ECC dos setores alterados, só SLUS/WA_MRG/SU.MRG alterados e SHA-256).
+1. Na suite, abra **Gerar nova ROM**. Em **O que gerar** cada saída tem a sua caixa: ROM (`.bin` e `.cue`), cópia `.iso` (marcada por padrão), changelog, **Exportar patch (.bps e manifest.json)**, **Incluir o aplicador (.exe)**, **Salvar o projeto (.fmproj) com o mesmo nome** e verificação. Se nada que gere imagem (`.bin` ou `.iso`) ou patch estiver marcado, o botão «Gerar nova ROM» fica desativado com um aviso. Os padrões ficam em **Preferências › Geração**. Dá para gerar só o patch: a imagem é criada numa pasta temporária, verificada e descartada. Ao terminar, a pasta `<nome>_patch\` contém: `<nome>.bps`, `manifest.json` e `FM_Patcher.exe` (+ pasta `_internal`). A janela de resultado mostra «ROM gerada e verificada» com as conferências (tamanho, ISO 9660, EDC/ECC dos setores alterados, só SLUS/WA_MRG/SU.MRG alterados e SHA-256).
 2. Copie a pasta do patch **inteira** para o outro PC (pode zipar). Nesse PC não é preciso ter Python, WebView2 nem a suite.
 3. Abra `FM_Patcher.exe` (o `.bps` ao lado é detectado sozinho). Escolha a imagem **Vanilla `.bin` de 2352 bytes por setor** (a mesma usada para gerar o patch). O programa confere tamanho, CRC32, SHA-1 e SHA-256 e mostra uma mensagem clara se a imagem for outra (inclusive um `.iso` de 2048 bytes por setor).
 4. **Aplicar patch**: barra de progresso, verificação do hash do resultado e gravação de `<nome>.bin` + `<nome>.cue` na pasta escolhida (padrão: ao lado da Vanilla). Se o hash final não bater com o manifest, **nada** é gravado.
@@ -28,7 +28,7 @@ Este fluxo vale para quem recebe o patch de outra pessoa e **não tem** a suite.
    ```
    Grava `C:\Temp\saida\ref.bin`, `ref.cue` e `aplicador.txt` (resultado). Esperado para a build de referência: SHA-256 `574400d3…7605`.
 6. O aplicador **não usa rede** e tem interface em PT/EN/ES (caixa «Idioma», padrão: idioma do Windows).
-7. Se o aplicador fechar com uma caixa «Unhandled exception», anote o texto dela (é o traceback do PyInstaller) e envie junto com o `.bps` e o `.manifest.json`.
+7. Se o aplicador fechar com uma caixa «Unhandled exception», anote o texto dela (é o traceback do PyInstaller) e envie junto com o `.bps` e o `manifest.json`.
 
 ## B. PC sem WebView2
 1. Para simular em um PC que **tem** WebView2, sem desinstalar nada:
@@ -40,4 +40,16 @@ Este fluxo vale para quem recebe o patch de outra pessoa e **não tem** a suite.
 
 ## Se algo der errado
 - Envie o conteúdo de `%APPDATA%\ForbiddenTools\error.log`.
-- O Windows SmartScreen pode avisar «O Windows protegeu o computador» (executável novo, sem assinatura digital): «Mais informações» → «Executar assim mesmo». Alguns antivírus podem dar falso positivo em executáveis do PyInstaller; a pasta é gerada sem UPX para reduzir esse risco.
+
+## Aviso do Windows (SmartScreen) — os `.exe` não têm assinatura digital
+O Windows pode mostrar «O Windows protegeu o computador». Isso acontece com qualquer executável novo e sem assinatura; não significa que o arquivo seja perigoso.
+1. Clique em **Mais informações**.
+2. Clique em **Executar assim mesmo**.
+
+Se o arquivo veio de um `.zip` baixado, o Windows marca cada arquivo dele. Antes de extrair: botão direito no `.zip` › Propriedades › marque **Desbloquear** › OK.
+
+**Confira o zip antes de abrir.** No PowerShell, na pasta do zip, compare o resultado com o SHA-256 informado no `LEIA-ME.md` do pacote:
+```powershell
+Get-FileHash .\FM_Suite.zip -Algorithm SHA256
+```
+**Quer evitar o aviso?** O `.bps` puro (e o `manifest.json`) não é executável e não dispara o SmartScreen: quem já tem o aplicador ou outro programa de patch BPS pode aplicá-lo sem usar nenhum `.exe` novo. Alguns antivírus podem dar falso positivo em executáveis do PyInstaller; a pasta é gerada sem UPX para reduzir esse risco.
