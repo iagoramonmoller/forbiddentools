@@ -8,9 +8,11 @@ import re
 import threading
 from typing import Any, Callable, Dict, List, Optional
 
+from core.drops import POOL_NAMES
 from services import cards as cards_svc
+from services import drops as drops_svc
 from services import fusions as fusions_svc
-from services import i18n, prefs
+from services import i18n, opponents as opp_svc, prefs
 from services import restore as restore_svc
 from services import starter as starter_svc
 from services.project_flow import ProjectFlow, file_types
@@ -27,6 +29,7 @@ class Api:
         self._log: List[str] = []
         self._close_ok = False
         self._restore_undo: Optional[Dict[str, Any]] = None
+        self._drops_undo: Optional[Dict[str, Any]] = None
         self._busy = threading.Lock()
         p = prefs.load_prefs()
         self._language = p["language"]
@@ -325,17 +328,20 @@ class Api:
         snap = self._flow.restore_snap
         return {"available": snap is not None, "size": restore_svc.scope_size(snap, scope), "can_undo": self._restore_undo is not None}
 
-    def restore_run(self, scope: str, selection: Optional[List[Any]] = None) -> Dict[str, Any]:
-        """Restaura el alcance completo o solo `selection` (ids de carta / pares [a, b])."""
+    def restore_run(self, scope: str, selection: Optional[List[Any]] = None, pools: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Restaura el alcance completo o solo `selection` (ids de carta / duelista / pool, o pares [a, b] de fusiones).
+        En ``drops`` se puede limitar además a `pools` (SA-POW, BCD, SA-TEC)."""
         snap = self._flow.restore_snap
         if snap is None or scope not in restore_svc.SCOPES:
             return {"ok": False, "motivo": "no_original"}
         kw = {}
         if selection:
-            if scope == "cards":
-                kw["ids"] = [int(i) for i in selection]
-            else:
+            if scope == "fusions":
                 kw["pairs"] = [(int(a), int(b)) for a, b in selection]
+            else:
+                kw["ids"] = [int(i) for i in selection]
+        if scope == "drops" and pools:
+            kw["pools"] = [str(p) for p in pools]
         res = restore_svc.restore(self._session, snap, scope, **kw)
         self._restore_undo = res.pop("undo")
         self._log_line(restore_svc.log_line(scope, res["changed"], res["examined"]))
@@ -396,6 +402,252 @@ class Api:
         """Carta dibujable (con ilustración): la usa la vista previa de la fusión."""
         s = self._session
         return cards_svc.card_view(s.card_db, s.graphics_db, int(cid))
+
+    # ------------------------------------------------------------------ pantalla Oponentes (pool Deck + fusiones del CPU)
+    def _opp_reply(self, did: int, res, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        s = self._session
+        if res.ok:
+            self._log_line(res.message)
+            self._touch()
+        out = {"ok": res.ok, "error": res.error.text if res.error else "", "message": res.message,
+               "pool": opp_svc.pool_rows(s.drop_db, s.card_db, int(did))}
+        out.update(extra or {})
+        return out
+
+    def opp_duelists(self, query: str = "") -> List[Dict[str, Any]]:
+        return opp_svc.duelist_rows(self._session.drop_db, query or "")
+
+    def opp_pool(self, did: int, query: str = "") -> Optional[Dict[str, Any]]:
+        s = self._session
+        return opp_svc.pool_rows(s.drop_db, s.card_db, int(did), query or "")
+
+    def opp_set_weight(self, did: int, cid: int, weight: Any) -> Dict[str, Any]:
+        d = self._session.drop_db.get_duelist(int(did))
+        if d is None:
+            return {"ok": False, "error": "", "message": "", "pool": None}
+        return self._opp_reply(did, opp_svc.set_pool_weight(d, int(cid), str(weight)))
+
+    def opp_add(self, did: int, card: Any, weight: Any) -> Dict[str, Any]:
+        d = self._session.drop_db.get_duelist(int(did))
+        if d is None:
+            return {"ok": False, "error": "", "message": "", "pool": None}
+        return self._opp_reply(did, opp_svc.add_to_pool(d, str(card), str(weight)))
+
+    def opp_remove(self, did: int, cid: int) -> Dict[str, Any]:
+        d = self._session.drop_db.get_duelist(int(did))
+        if d is None:
+            return {"ok": False, "error": "", "message": "", "pool": None}
+        return self._opp_reply(did, opp_svc.remove_from_pool(d, int(cid)))
+
+    def opp_normalize(self, did: int) -> Dict[str, Any]:
+        d = self._session.drop_db.get_duelist(int(did))
+        if d is None:
+            return {"ok": False, "error": "", "message": "", "pool": None}
+        return self._opp_reply(did, opp_svc.normalize_pool(d))
+
+    def opp_cpu_fusions(self, did: int, query: str = "") -> Dict[str, Any]:
+        """Fusiones que el CPU puede hacer con su pool Deck (solo informativo). Hasta 250 filas."""
+        s = self._session
+        v = opp_svc.cpu_fusions(s.fusion_db, s.card_db, s.drop_db, int(did), opp_svc.FILTER_BOTH, query or "")
+        return {"count": v.count, "shown": len(v.rows),
+                "rows": [{"a": r.a, "b": r.b, "result": r.result, "atk": r.atk, "name_a": r.name_a, "name_b": r.name_b, "name_r": r.name_r} for r in v.rows]}
+
+    def opp_import(self, path: str = "") -> Dict[str, Any]:
+        """Importa el pool Deck de los 39 duelistas desde una ISO de mod (sin ruta, abre el selector de archivos)."""
+        path = path or self.choose_iso() or ""
+        if not path:
+            return {"ok": False, "cancelled": True, "error": ""}
+        try:
+            n = opp_svc.import_decks_from_mod(self._session.drop_db, path)
+        except Exception as e:  # noqa: BLE001 - se muestra el motivo en la página
+            return {"ok": False, "cancelled": False, "error": str(e) or e.__class__.__name__}
+        self._log_line(opp_svc.import_log_line(n, path))
+        self._touch()
+        return {"ok": True, "cancelled": False, "error": "", "count": n}
+
+    # ------------------------------------------------------------------ pantalla Drops
+    def drops_overview(self) -> Dict[str, Any]:
+        s = self._session
+        return {"pools": list(POOL_NAMES), "duelists": [{"id": d["id"], "name": d["name"]} for d in opp_svc.duelist_rows(s.drop_db)],
+                "missing": len(s.drop_db.cards_without_drop()), "can_undo": self._drops_undo is not None}
+
+    def drops_table(self, did: int, pool: str, query: str = "") -> Optional[Dict[str, Any]]:
+        s = self._session
+        if pool not in POOL_NAMES:
+            return None
+        return drops_svc.table_rows(s.drop_db, s.card_db, int(did), pool, query or "")
+
+    def drops_save(self, did: int, pool: str, cid: int, weight: Any) -> Dict[str, Any]:
+        """Guarda el peso de una carta en el pool (en memoria: entra en la ISO al generar la ROM). Devuelve el estado real."""
+        s = self._session
+        snap = self._drops_snap(did)
+        res = drops_svc.save_weight(s.drop_db, int(did), pool, int(cid), str(weight))
+        if res.error or not res.ok:
+            return {"ok": False, "error": res.error.text if res.error else "", "summary": None, "table": None, "can_undo": self._drops_undo is not None}
+        self._drops_undo = snap
+        self._log_line(res.message)
+        self._touch()
+        return {"ok": True, "error": "", "summary": drops_svc.save_summary(s.drop_db, int(did), pool, int(cid)),
+                "table": drops_svc.table_rows(s.drop_db, s.card_db, int(did), pool), "can_undo": True}
+
+    def drops_normalize(self, did: int, pool: str) -> Dict[str, Any]:
+        s = self._session
+        snap = self._drops_snap(did)
+        res = drops_svc.normalize_pool(s.drop_db, int(did), pool)
+        if res.ok:
+            self._drops_undo = snap
+            self._log_line(res.message)
+            self._touch()
+        return {"ok": res.ok, "error": res.error.text if res.error else "", "table": drops_svc.table_rows(s.drop_db, s.card_db, int(did), pool),
+                "can_undo": self._drops_undo is not None}
+
+    def drops_replace(self, did: int, pool: str, old_cid: int, card: Any) -> Dict[str, Any]:
+        s = self._session
+        snap = self._drops_snap(did)
+        res = drops_svc.replace_card(s.drop_db, int(did), pool, int(old_cid), str(card))
+        if res.ok:
+            self._drops_undo = snap
+            self._log_line(res.message)
+            self._touch()
+        return {"ok": res.ok, "error": res.error.text if res.error else "", "card_id": res.card_id,
+                "table": drops_svc.table_rows(s.drop_db, s.card_db, int(did), pool), "can_undo": self._drops_undo is not None}
+
+    def _drops_snap(self, did: int):
+        """Copia de los pools de drop del duelista (para «Desfazer»); None si no existe."""
+        d = self._session.drop_db.get_duelist(int(did))
+        return drops_svc.snapshot_pools([d]) if d else None
+
+    def _eq_plan(self, op: str, pool: str, all_duelists: bool, did: int):
+        return drops_svc.equalize_plan(self._session.drop_db, op, pool, bool(all_duelists), int(did))
+
+    def drops_equalize_info(self, op: str, pool: str, all_duelists: bool, did: int) -> Dict[str, Any]:
+        plan, err = self._eq_plan(op, pool, all_duelists, did)
+        if err:
+            return {"ok": False, "error": err.text, "targets": 0, "scope": ""}
+        desc = i18n.t({"categories": "drops.equalize_plan_3", "tec_pow": "drops.equalize_plan_5"}.get(op, "drops.equalize_plan_3"))
+        return {"ok": True, "error": "", "targets": len(plan.targets), "scope": plan.scope, "title": plan.title, "desc": desc}
+
+    def drops_equalize(self, op: str, pool: str, all_duelists: bool, did: int) -> Dict[str, Any]:
+        plan, err = self._eq_plan(op, pool, all_duelists, did)
+        if err:
+            return {"ok": False, "error": err.text, "can_undo": self._drops_undo is not None}
+        self._drops_undo, touched, message = drops_svc.apply_equalize(plan, op, pool)
+        self._log_line(message)
+        self._touch()
+        return {"ok": True, "error": "", "touched": touched, "message": message, "can_undo": True,
+                "table": drops_svc.table_rows(self._session.drop_db, self._session.card_db, int(did), pool)}
+
+    def drops_undo(self) -> Dict[str, Any]:
+        if self._drops_undo is None:
+            return {"ok": False, "can_undo": False}
+        drops_svc.restore_pools(self._session.drop_db, self._drops_undo)
+        n = len(self._drops_undo)
+        self._drops_undo = None
+        self._log_line(drops_svc.undo_message(n))
+        self._touch()
+        return {"ok": True, "can_undo": False}
+
+    def drops_reverse(self, query: str = "") -> Dict[str, Any]:
+        return drops_svc.reverse_hits(self._session.drop_db, query or "")
+
+    def drops_missing_add(self, pools: List[str], all_duelists: bool, did: int) -> Dict[str, Any]:
+        """Añade TODAS las cartas ausentes en drops a los pools elegidos (peso por carta 16, como en la pantalla anterior)."""
+        s = self._session
+        cards = s.drop_db.cards_without_drop()
+        duelists = list(s.drop_db.duelists) if all_duelists else [d for d in [s.drop_db.get_duelist(int(did))] if d]
+        pools = [p for p in POOL_NAMES if p in (pools or [])]
+        w = drops_svc.parse_missing_weight(str(self.MISSING_WEIGHT))
+        problem = drops_svc.missing_add_problem(cards, duelists, pools, w)
+        if problem:
+            return {"ok": False, "error": problem[1].text, "can_undo": self._drops_undo is not None}
+        self._drops_undo, added, message = drops_svc.missing_add(cards, duelists, pools, w)
+        self._log_line(message)
+        self._touch()
+        return {"ok": True, "error": "", "added": added, "cards": len(cards), "duelists": len(duelists), "pools": len(pools),
+                "weight": w, "can_undo": True}
+
+    MISSING_WEIGHT = 16
+
+    # ------------------------------------------------------------------ pantalla Baralho inicial
+    def _starter_pool(self, pool: int) -> Optional[Dict[str, Any]]:
+        s = self._session
+        return starter_svc.pool_rows(s.starter_deck_db, s.card_db, int(pool))
+
+    def starter_pools(self) -> List[Dict[str, Any]]:
+        return starter_svc.pool_overview(self._session.starter_deck_db)
+
+    def starter_pool(self, pool: int, query: str = "") -> Optional[Dict[str, Any]]:
+        s = self._session
+        return starter_svc.pool_rows(s.starter_deck_db, s.card_db, int(pool), query or "")
+
+    def _starter_reply(self, pool: int, res) -> Dict[str, Any]:
+        if res.ok:
+            self._log_line(res.message)
+            self._touch()
+        return {"ok": res.ok, "error": res.error.text if res.error else "", "message": res.message,
+                "weight": res.weight, "pool": self._starter_pool(pool), "pools": self.starter_pools()}
+
+    def starter_set_weight(self, pool: int, cid: int, weight: Any) -> Dict[str, Any]:
+        s = self._session
+        res = starter_svc.save_weight(s.starter_deck_db, s.card_db, int(cid), f"Pool {int(pool)}", str(weight))
+        return self._starter_reply(pool, res)
+
+    def starter_add(self, pool: int, cid: int, weight: Any) -> Dict[str, Any]:
+        s = self._session
+        res = starter_svc.prompt_confirm(s.starter_deck_db, s.card_db, int(cid), int(pool), str(weight))
+        return self._starter_reply(pool, res)
+
+    def starter_bump(self, pool: int, cid: int, delta: int) -> Dict[str, Any]:
+        """«+48 peso»: suma `delta` al peso de la carta en el pool (tope 2048)."""
+        s = self._session
+        if not (1 <= int(cid) <= 722):
+            return {"ok": False, "error": i18n.t("opp.card_id_range"), "pool": self._starter_pool(pool), "pools": self.starter_pools()}
+        cur = s.starter_deck_db.get_pool_weight(int(cid), int(pool))
+        return self.starter_set_weight(pool, cid, min(2048, cur + int(delta)))
+
+    def starter_remove(self, pool: int, cid: int) -> Dict[str, Any]:
+        s = self._session
+        message = starter_svc.remove_card(s.starter_deck_db, s.card_db, int(cid), f"Pool {int(pool)}")
+        self._log_line(message)
+        self._touch()
+        return {"ok": True, "error": "", "message": message, "pool": self._starter_pool(pool), "pools": self.starter_pools()}
+
+    def starter_normalize(self, pool: Optional[int] = None) -> Dict[str, Any]:
+        s = self._session
+        message = starter_svc.normalize(s.starter_deck_db, None if pool is None else int(pool))
+        self._log_line(message)
+        self._touch()
+        return {"ok": True, "error": "", "message": message, "pool": None if pool is None else self._starter_pool(pool), "pools": self.starter_pools()}
+
+    def starter_reset(self) -> Dict[str, Any]:
+        starter_svc.reset_to_vanilla(self._session.starter_deck_db)
+        message = starter_svc.reset_done_status()
+        self._log_line(message)
+        self._touch()
+        return {"ok": True, "message": message, "pools": self.starter_pools()}
+
+    def starter_pct_to_weight(self, pool: int, pct: Any) -> Dict[str, Any]:
+        """Probabilidad deseada (%) -> peso entero 1..2048 de un pool."""
+        w = starter_svc.weight_from_pct(self._session.starter_deck_db, int(pool), str(pct))
+        if w is None:
+            return {"ok": False, "error": starter_svc.pct_invalid_text()}
+        return {"ok": True, "error": "", "weight": w, "resulting": w, "target": 2048}
+
+    def starter_import(self, path: str = "") -> Dict[str, Any]:
+        """Importa los pools del baralho inicial de una ISO de mod (sin ruta, abre el selector de archivos)."""
+        path = path or self.choose_iso() or ""
+        if not path:
+            return {"ok": False, "cancelled": True, "error": ""}
+        try:
+            n = starter_svc.import_from_disc(self._session.starter_deck_db, path)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "cancelled": False, "error": str(e) or e.__class__.__name__}
+        if n <= 0:
+            return {"ok": False, "cancelled": False, "error": starter_svc.import_none_text()}
+        message = starter_svc.imported_message(n, path)
+        self._log_line(message)
+        self._touch()
+        return {"ok": True, "cancelled": False, "error": "", "count": n, "message": message, "pools": self.starter_pools()}
 
     # ------------------------------------------------------------------ cierre de la ventana
     def request_close(self) -> bool:
