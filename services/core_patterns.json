@@ -1,0 +1,168 @@
+{
+ "_comment": "Patrones (regex) de los mensajes en español que emite core/ -> clave del catálogo y nombres de sus grupos. Datos, no texto de interfaz: lo que no esté aquí se muestra tal cual (ver docs/GERACAO_MENSAGENS_NAO_MAPEADAS.md).",
+ "warnings": [
+  [
+   "^ZONA DE PELIGRO: la base de la ISO será el mod importado",
+   "gen.warn_danger_import",
+   []
+  ],
+  [
+   "^ZONA DE PELIGRO: bono de \\+(\\d+) starchips",
+   "gen.warn_danger_starchip",
+   [
+    "n"
+   ]
+  ],
+  [
+   "^ZONA DE PELIGRO: se grabarán pools de drop en formato de 8 bits",
+   "gen.warn_danger_8bit",
+   []
+  ],
+  [
+   "^No se reconoce ningún motor de drops que se pueda quitar",
+   "gen.warn_engine_unknown",
+   []
+  ],
+  [
+   "^Arena (\\d+): la zona del motor tiene contenido que no se reconoce \\((\\d+) bytes\\)",
+   "gen.warn_arena_remove",
+   [
+    "arena",
+    "bytes"
+   ]
+  ],
+  [
+   "^Arena (\\d+) del WA_MRG: la zona del motor \\(0x([0-9A-Fa-f]+)\\) ya contiene datos \\((\\d+) bytes",
+   "gen.warn_arena_busy",
+   [
+    "arena",
+    "addr",
+    "bytes"
+   ]
+  ],
+  [
+   "^El motor de drops x(\\d+) NO se aplicó: (.*?) El multiplicador elegido no tendrá efecto\\.$",
+   "gen.warn_engine_conflict",
+   [
+    "mult",
+    "reason"
+   ]
+  ],
+  [
+   "^Validación fallida: (\\w+)\\.$",
+   "gen.warn_validation",
+   [
+    "check"
+   ]
+  ],
+  [
+   "^El tile de WA_MRG \\(8135\\.\\.8150\\) no coincide con el de SU\\.MRG",
+   "gen.warn_wa_tile",
+   []
+  ],
+  [
+   "^Pantalla inicial: (.*)$",
+   "gen.warn_title",
+   [
+    "detail"
+   ]
+  ],
+  [
+   "^Fondo del título: (.*)$",
+   "gen.warn_title_bg",
+   [
+    "detail"
+   ]
+  ]
+ ],
+ "title_details": [
+  [
+   "^(\\d+) px opacos caen fuera de las tiras del logo \\(bbox (\\d+),(\\d+)-(\\d+),(\\d+)\\) y NO se mostraran",
+   "gen.title_lost",
+   [
+    "n",
+    "x0",
+    "y0",
+    "x1",
+    "y1"
+   ]
+  ],
+  [
+   "^(\\d+) colores distintos reducidos a (\\d+)( \\(\\+ transparente\\))?: el tile es de 4 bits",
+   "gen.title_colors_tile",
+   [
+    "n",
+    "room",
+    "_"
+   ]
+  ],
+  [
+   "^(\\d+) colores distintos reducidos a (\\d+) \\(\\+ transparente\\)\\.$",
+   "gen.title_colors",
+   [
+    "n",
+    "room"
+   ]
+  ],
+  [
+   "^(\\d+) px transparentes \\(([\\d.]+)%\\): el juego no dibuja nada",
+   "gen.title_transparent",
+   [
+    "n",
+    "pct"
+   ]
+  ],
+  [
+   "^Costura visible en x=256 .*salto medio ([\\d.]+)/31 frente a ([\\d.]+)/31 normal",
+   "gen.title_seam",
+   [
+    "jump",
+    "normal"
+   ]
+  ],
+  [
+   "^El degradado oscurece la parte inferior: las ultimas 40 filas conservan solo (\\d+)% del brillo",
+   "gen.title_dark",
+   [
+    "pct"
+   ]
+  ],
+  [
+   "^Pre-aclarar satura ([\\d.]+)% de los pixeles",
+   "gen.title_saturate",
+   [
+    "pct"
+   ]
+  ]
+ ],
+ "errors": [
+  [
+   "^Espacio insuficiente en el destino \\((.*)\\): libres ([\\d.,]+) MB, se necesitan ~([\\d.,]+) MB",
+   "gen.err_disk",
+   [
+    "folder",
+    "free",
+    "need"
+   ]
+  ],
+  [
+   "^Validación fallida: (\\w+)\\.$",
+   "gen.err_validation",
+   [
+    "check"
+   ]
+  ],
+  [
+   "^Pantalla inicial: la imagen no contiene DATA/SU\\.MRG\\.$",
+   "gen.err_no_su",
+   []
+  ],
+  [
+   "^Pantalla inicial: (.*)$",
+   "gen.warn_title",
+   [
+    "detail"
+   ]
+  ]
+ ]
+}

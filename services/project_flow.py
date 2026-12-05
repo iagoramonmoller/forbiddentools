@@ -236,7 +236,8 @@ class ProjectFlow:
                 "mult": proj.engine["drop_multiplier"]}
 
     # ------------------------------------------------------------------ generar la ROM (diálogo simple, etapa 7 lo amplía)
-    def generate_rom(self, out_path: str, progress_cb=None, extra=None) -> Dict[str, Any]:
+    def generate_rom(self, out_path: str, progress_cb=None, extra=None, warning_cb=None) -> Dict[str, Any]:
+        """``warning_cb(lista) -> bool`` decide si se sigue con advertencias; sin él (por defecto) no se escribe nada."""
         if not self.loaded():
             return {"ok": False, "motivo": "no_iso"}
         issues = self.session.check_export()
@@ -244,11 +245,11 @@ class ProjectFlow:
             return {"ok": False, "motivo": "blocked", "issues": [getattr(i, "text", str(i)) for i in issues]}
         warned: List[str] = []
 
-        def warning_cb(warnings):   # conservador: con advertencias no se escribe nada (la etapa 7 añade la confirmación)
+        def ask(warnings):   # sin warning_cb el criterio sigue siendo conservador: con advertencias no se escribe nada
             warned.extend(str(w) for w in warnings)
-            return False
+            return bool(warning_cb(list(warnings))) if warning_cb else False
         try:
-            res = self.session.build(out_path, progress_cb=progress_cb, warning_cb=warning_cb, extra=extra)
+            res = self.session.build(out_path, progress_cb=progress_cb, warning_cb=ask, extra=extra)
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "motivo": "build_error", "error": str(exc)}
         if getattr(res, "aborted", False):
@@ -257,7 +258,8 @@ class ProjectFlow:
             return {"ok": False, "motivo": "blocked", "issues": list(getattr(res, "errors", []))}
         if not getattr(res, "success", False):
             return {"ok": False, "motivo": "build_error", "error": "; ".join(str(e) for e in getattr(res, "errors", []))}
-        return {"ok": True, "iso": res.output_iso, "cue": res.output_cue, "changelog": res.output_changelog}
+        return {"ok": True, "iso": res.output_iso, "bin": getattr(res, "output_bin", ""), "cue": res.output_cue,
+                "changelog": res.output_changelog, "warnings": warned}
 
 
 def _clean_warnings(items: List[str]) -> List[str]:
