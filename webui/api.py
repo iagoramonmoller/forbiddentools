@@ -5,6 +5,7 @@ El progreso hacia la página se envía con ``window.evaluate_js`` (``emit``)."""
 import json
 import os
 import re
+import sys
 import threading
 from typing import Any, Callable, Dict, List, Optional
 
@@ -12,9 +13,14 @@ from core.drops import POOL_NAMES
 from services import cards as cards_svc
 from services import drops as drops_svc
 from services import fusions as fusions_svc
-from services import i18n, opponents as opp_svc, prefs
+from services import danger as danger_svc
+from services import engine as engine_svc
+from services import i18n, logbook, opponents as opp_svc, prefs
+from services import preview as preview_svc
 from services import restore as restore_svc
+from services import settings as settings_svc
 from services import starter as starter_svc
+from services import title as title_svc
 from services.project_flow import ProjectFlow, file_types
 from services.session import SuiteSession
 
@@ -26,7 +32,8 @@ class Api:
         self._session = session or SuiteSession()
         self._flow = ProjectFlow(self._session)
         self._window = None
-        self._log: List[str] = []
+        self._log_book = logbook.LogBook()
+        self._title = title_svc.TitleState()
         self._close_ok = False
         self._restore_undo: Optional[Dict[str, Any]] = None
         self._drops_undo: Optional[Dict[str, Any]] = None
@@ -46,9 +53,9 @@ class Api:
             return
         self._window.evaluate_js(f"window.onBackendEvent && window.onBackendEvent({json.dumps(event)}, {json.dumps(payload)})")
 
-    def _log_line(self, text: str) -> None:
-        self._log.append(str(text))
-        self.emit("log", str(text))
+    def _log_line(self, text: str, level: str = "info") -> None:
+        e = self._log_book.add(str(text), level)
+        self.emit("log", {"time": e.time, "level": e.level, "label": logbook.level_label(e.level), "text": e.text})
 
     def _progress(self, op: str):
         return lambda step, n, total: self.emit("progress", {"op": op, "step": step, "n": n, "total": total})
@@ -112,7 +119,153 @@ class Api:
         }
 
     def get_log(self) -> List[str]:
-        return list(self._log)
+        return [e.text for e in self._log_book.entries()]
+
+    # ------------------------------------------------------------------ Registro e console
+    def log_entries(self, level: str = "", query: str = "") -> Dict[str, Any]:
+        """Entradas del registro con filtro por nivel («info»|«warn»|«error», vacío = todas) y texto."""
+        rows = [{"time": e.time, "level": e.level, "label": logbook.level_label(e.level), "text": e.text}
+                for e in self._log_book.entries(level or None, query)]
+        return {"entries": rows, "total": len(self._log_book)}
+
+    def log_text(self, level: str = "", query: str = "") -> str:
+        return self._log_book.as_text(level or None, query)
+
+    def log_clear(self) -> Dict[str, Any]:
+        self._log_book.clear()
+        return self.log_entries()
+
+    def log_save(self, path: str, level: str = "", query: str = "") -> Dict[str, Any]:
+        try:
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(self._log_book.as_text(level or None, query) + "\n")
+        except OSError as exc:
+            return {"ok": False, "error": str(exc) or exc.__class__.__name__}
+        return {"ok": True, "error": "", "path": path}
+
+    def choose_log_output(self) -> Optional[str]:
+        return self._dialog("save", "log", "forbidden-tools.log")
+
+    # ------------------------------------------------------------------ Motor e recompensas
+    def engine_get(self) -> Dict[str, Any]:
+        return engine_svc.info(self._session.options)
+
+    def engine_set(self, raw: Any) -> Dict[str, Any]:
+        res = engine_svc.set_multiplier(self._session.options, raw)
+        if res["ok"]:
+            self._log_line(engine_svc.log_line(res["value"]))
+            self._touch()
+        return res
+
+    # ------------------------------------------------------------------ Zona de perigo
+    def danger_get(self) -> Dict[str, Any]:
+        return danger_svc.info(self._session.options)
+
+    def danger_set_starchip(self, enabled: bool, value: Any) -> Dict[str, Any]:
+        res = danger_svc.set_starchip(self._session.options, bool(enabled), value)
+        if res["ok"]:
+            self._log_line(danger_svc.starchip_log_line(self._session.options.starchip_bonus))
+            self._touch()
+        return res
+
+    def danger_set_8bit(self, allow: bool) -> Dict[str, Any]:
+        res = danger_svc.set_allow_8bit(self._session.options, bool(allow))
+        self._log_line(danger_svc.bits8_log_line(res["allow_8bit"]))
+        self._touch()
+        return res
+
+    # ------------------------------------------------------------------ Tela inicial
+    def _iso(self) -> str:
+        return self._session.base_iso_path
+
+    def title_get(self) -> Dict[str, Any]:
+        return self._title.summary()
+
+    def title_choose_image(self) -> Optional[str]:
+        return self._dialog("open", "image")
+
+    def title_set_logo(self, path: str, fit: str = "stretch", dither: bool = False, write_wa: bool = False) -> Dict[str, Any]:
+        res = self._title.set_logo(self._iso(), path, fit, dither, write_wa)
+        if res["ok"]:
+            self._log_line(title_svc.logo_log_line(os.path.basename(path)))
+        return res
+
+    def title_logo_options(self, fit: Optional[str] = None, dither: Optional[bool] = None, write_wa: Optional[bool] = None) -> Dict[str, Any]:
+        return self._title.set_logo_options(self._iso(), fit, dither, write_wa)
+
+    def title_clear_logo(self) -> Dict[str, Any]:
+        return self._title.clear_logo()
+
+    def title_set_background(self, path: str, prebrighten: Any = None, seam: Any = None, write_wa: Optional[bool] = None) -> Dict[str, Any]:
+        res = self._title.set_background(self._iso(), path, prebrighten=prebrighten, seam=seam, write_wa=write_wa)
+        if res["ok"]:
+            self._log_line(title_svc.background_log_line(os.path.basename(path)))
+        return res
+
+    def title_background_options(self, prebrighten: Any = None, seam: Any = None, write_wa: Optional[bool] = None) -> Dict[str, Any]:
+        return self._title.set_background_options(self._iso(), prebrighten=prebrighten, seam=seam, write_wa=write_wa)
+
+    def title_clear_background(self) -> Dict[str, Any]:
+        return self._title.clear_background()
+
+    # ------------------------------------------------------------------ Prévia de alterações
+    def preview_categories(self) -> Dict[str, Any]:
+        return preview_svc.categories(self._session, self._title.summary())
+
+    def preview_rows(self, category: str) -> Dict[str, Any]:
+        return preview_svc.rows(self._session, category, self._title.summary())
+
+    def preview_simulate(self) -> Dict[str, Any]:
+        res = preview_svc.simulate(self._session, self._title.build_extra())
+        self._log_line(preview_svc.log_line(res), "info" if res.get("ok") else "error")
+        return res
+
+    def choose_markdown_output(self) -> Optional[str]:
+        return self._dialog("save", "markdown", "previa.md")
+
+    def preview_save_markdown(self, path: str) -> Dict[str, Any]:
+        try:
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(preview_svc.markdown(self._session))
+        except OSError as exc:
+            return {"ok": False, "error": str(exc) or exc.__class__.__name__}
+        return {"ok": True, "error": "", "path": path}
+
+    # ------------------------------------------------------------------ Preferências
+    def prefs_get(self) -> Dict[str, Any]:
+        p = prefs.load_prefs()
+        return {"language": self._language, "theme": self._theme, "languages": list(prefs.LANGUAGES),
+                "themes": list(prefs.THEMES), "remember_session": p["remember_session"], "last_iso": p["last_iso"],
+                "config_folder": settings_svc.config_folder()}
+
+    def prefs_vanilla_status(self) -> Dict[str, Any]:
+        """Verifica en disco la ISO Vanilla recordada (lee 3 archivos de la imagen: se pide aparte para no frenar la pantalla)."""
+        return settings_svc.vanilla_status(prefs.load_prefs()["last_iso"])
+
+    def _open_path(self, path: str) -> None:
+        if sys.platform == "win32":
+            os.startfile(path)   # noqa: S606
+        else:
+            import subprocess
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])
+
+    def prefs_open_folder(self) -> Dict[str, Any]:
+        folder = settings_svc.config_folder()
+        try:
+            os.makedirs(folder, exist_ok=True)
+            self._open_path(folder)
+        except OSError as exc:
+            return {"ok": False, "error": str(exc) or exc.__class__.__name__}
+        return {"ok": True, "error": ""}
+
+    def prefs_reset(self) -> Dict[str, Any]:
+        p = prefs.reset_prefs()
+        self._language, self._theme = p["language"], p["theme"]
+        i18n.set_language(self._language)
+        self._log_line(settings_svc.reset_log_line())
+        st = self.get_state()
+        self.emit("state", st)
+        return st
 
     # ------------------------------------------------------------------ selectores de archivo nativos
     def _dialog(self, kind: str, types: str, save_name: str = "", directory: str = "") -> Optional[str]:
@@ -234,7 +387,7 @@ class Api:
     def generate_rom(self, out_path: str) -> Dict[str, Any]:
         def cb(prog, text):
             self.emit("progress", {"op": "generate", "value": round(float(prog) * 100, 1), "text": str(text)})
-        return self._flow.generate_rom(out_path, progress_cb=cb)
+        return self._flow.generate_rom(out_path, progress_cb=cb, extra=self._title.build_extra())
 
     # ------------------------------------------------------------------ cambios (aviso de «no guardado» al instante)
     def _touch(self) -> None:

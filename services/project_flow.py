@@ -116,6 +116,8 @@ class ProjectFlow:
             self.signature = chk["encontrado"]
             self._van_state = self._state()
             self.restore_snap = restore_svc.take_original(self.session)
+            # La Vanilla cargada ES la ISO original: la prévia, a simulação e o changelog comparam contra ela.
+            self.session.apply_original(self.session.baseline_snapshot, path)
             self.project_path = ""
             self._pending = None
             self.mark_clean()
@@ -234,7 +236,7 @@ class ProjectFlow:
                 "mult": proj.engine["drop_multiplier"]}
 
     # ------------------------------------------------------------------ generar la ROM (diálogo simple, etapa 7 lo amplía)
-    def generate_rom(self, out_path: str, progress_cb=None) -> Dict[str, Any]:
+    def generate_rom(self, out_path: str, progress_cb=None, extra=None) -> Dict[str, Any]:
         if not self.loaded():
             return {"ok": False, "motivo": "no_iso"}
         issues = self.session.check_export()
@@ -246,7 +248,7 @@ class ProjectFlow:
             warned.extend(str(w) for w in warnings)
             return False
         try:
-            res = self.session.build(out_path, progress_cb=progress_cb, warning_cb=warning_cb)
+            res = self.session.build(out_path, progress_cb=progress_cb, warning_cb=warning_cb, extra=extra)
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "motivo": "build_error", "error": str(exc)}
         if getattr(res, "aborted", False):
@@ -273,4 +275,8 @@ def file_types(kind: str):
         return (t("ui.files.images"), t("ui.files.all"))
     if kind == "png":
         return (t("ui.files.png"), t("ui.files.all"))
+    if kind == "log":
+        return (t("ui.files.log"), t("ui.files.all"))
+    if kind == "markdown":
+        return (t("ui.files.markdown"), t("ui.files.all"))
     return (t("ui.files.all"),)

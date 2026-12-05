@@ -1039,5 +1039,7 @@
   "ui.prefs.reset_title": "Restaurar preferências?",
   "ui.prefs.reset_body": "Idioma, tema e ISO lembrada voltam aos padrões. Projetos e ISOs não são afetados.",
   "ui.prefs.reset_done": "Preferências restauradas",
-  "ui.prefs.open_error": "Não foi possível abrir a pasta: {error}"
+  "ui.prefs.open_error": "Não foi possível abrir a pasta: {error}",
+  "ui.files.log": "Arquivo de log (*.log)",
+  "ui.files.markdown": "Markdown (*.md)"
 }

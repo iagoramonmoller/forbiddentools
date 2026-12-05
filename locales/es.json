@@ -1039,5 +1039,7 @@
   "ui.prefs.reset_title": "¿Restablecer las preferencias?",
   "ui.prefs.reset_body": "Idioma, tema e ISO recordada vuelven a los valores por defecto. Los proyectos y las ISO no se ven afectados.",
   "ui.prefs.reset_done": "Preferencias restablecidas",
-  "ui.prefs.open_error": "No se pudo abrir la carpeta: {error}"
+  "ui.prefs.open_error": "No se pudo abrir la carpeta: {error}",
+  "ui.files.log": "Archivo de registro (*.log)",
+  "ui.files.markdown": "Markdown (*.md)"
 }

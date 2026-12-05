@@ -1039,5 +1039,7 @@
   "ui.prefs.reset_title": "Reset preferences?",
   "ui.prefs.reset_body": "Language, theme and the remembered ISO go back to the defaults. Projects and ISOs are not affected.",
   "ui.prefs.reset_done": "Preferences reset",
-  "ui.prefs.open_error": "The folder could not be opened: {error}"
+  "ui.prefs.open_error": "The folder could not be opened: {error}",
+  "ui.files.log": "Log file (*.log)",
+  "ui.files.markdown": "Markdown (*.md)"
 }
