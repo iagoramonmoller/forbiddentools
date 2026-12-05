@@ -1,4 +1,6 @@
-from webui.app import main
+import sys
+
+from webui.launcher import run
 
 if __name__ == "__main__":
-    main()
+    sys.exit(run())

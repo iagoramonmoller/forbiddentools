@@ -1103,5 +1103,16 @@
   "gen.title_transparent": "{n} transparent px ({pct}%): the game draws nothing there and it will look black (index 0 = transparent).",
   "gen.title_seam": "Visible seam at x=256 of the screen (repeat edge): mean jump {jump}/31 versus {normal}/31 normal. Use a seamless texture or turn on \"Smooth seam\".",
   "gen.title_dark": "The gradient darkens the bottom: the last 40 rows keep only {pct}% of the image brightness. Turn on \"Pre-brighten\" to compensate.",
-  "gen.title_saturate": "Pre-brighten saturates {pct}% of the pixels: the light areas at the bottom will lose detail."
+  "gen.title_saturate": "Pre-brighten saturates {pct}% of the pixels: the light areas at the bottom will lose detail.",
+  "runtime.webview2_title": "WebView2 is missing",
+  "runtime.webview2_body": "Forbidden Tools needs the Microsoft Edge WebView2 runtime to show its interface, and it is not installed on this computer.\n\nInstall the Evergreen Runtime (free) from:\n{url}\n\nThen open the program again. Nothing was downloaded or installed automatically.",
+  "runtime.webview2_ask": "Open the download page now?",
+  "runtime.fatal_title": "Unexpected error",
+  "runtime.fatal_body": "The program hit an error and has to close. The details were saved to:\n{log}",
+  "selftest.vanilla_ok": "Vanilla: signature verified (SLUS_014.11)",
+  "selftest.vanilla_bad": "The image is not the Vanilla or could not be read: {path}",
+  "selftest.build_failed": "Generating the reference ROM failed: {error}",
+  "selftest.sha": "SHA-256 of the generated ROM: {sha}",
+  "selftest.match": "OK: identical to the reference build.",
+  "selftest.mismatch": "DIFFERENT from the reference build ({expected})."
 }

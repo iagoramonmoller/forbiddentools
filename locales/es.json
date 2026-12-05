@@ -1103,5 +1103,16 @@
   "gen.title_transparent": "{n} px transparentes ({pct}%): el juego no dibuja nada ahí y se verá negro (índice 0 = transparente).",
   "gen.title_seam": "Costura visible en x=256 de la pantalla (borde de repetición): salto medio {jump}/31 frente a {normal}/31 normal. Usa una textura seamless o activa «Suavizar costura».",
   "gen.title_dark": "El degradado oscurece la parte inferior: las últimas 40 filas conservan solo {pct}% del brillo de la imagen. Activa «Pre-aclarar» para compensarlo.",
-  "gen.title_saturate": "Pre-aclarar satura {pct}% de los píxeles: las zonas claras de abajo perderán detalle."
+  "gen.title_saturate": "Pre-aclarar satura {pct}% de los píxeles: las zonas claras de abajo perderán detalle.",
+  "runtime.webview2_title": "Falta WebView2",
+  "runtime.webview2_body": "Forbidden Tools necesita el runtime Microsoft Edge WebView2 para mostrar la interfaz y no está instalado en este equipo.\n\nInstala el «Evergreen Runtime» (gratuito) desde:\n{url}\n\nDespués abre el programa de nuevo. No se descargó ni instaló nada automáticamente.",
+  "runtime.webview2_ask": "¿Abrir la página de descarga ahora?",
+  "runtime.fatal_title": "Error inesperado",
+  "runtime.fatal_body": "El programa encontró un error y debe cerrarse. Los detalles se guardaron en:\n{log}",
+  "selftest.vanilla_ok": "Vanilla: firma verificada (SLUS_014.11)",
+  "selftest.vanilla_bad": "La imagen no es la Vanilla o no se pudo leer: {path}",
+  "selftest.build_failed": "Falló la generación de la ROM de referencia: {error}",
+  "selftest.sha": "SHA-256 de la ROM generada: {sha}",
+  "selftest.match": "OK: idéntico a la build de referencia.",
+  "selftest.mismatch": "DISTINTO de la build de referencia ({expected})."
 }

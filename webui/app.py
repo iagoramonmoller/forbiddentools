@@ -17,7 +17,10 @@ def main(debug: bool = False) -> None:
         width=1440, height=820, min_size=(1200, 720), background_color="#1c1714")
     api.attach_window(window)
     window.events.closing += api.request_close   # False = la página pregunta si guardar los cambios
-    webview.start(debug=debug)
+    from services import prefs
+    storage = prefs.config_dir() / "webview"
+    storage.mkdir(parents=True, exist_ok=True)
+    webview.start(debug=debug, storage_path=str(storage))
 
 
 if __name__ == "__main__":
