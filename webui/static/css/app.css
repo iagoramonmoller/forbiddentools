@@ -198,3 +198,51 @@ ul.plain.small { font-size: 12px; }
 .pair-lines div:last-child { border-bottom: 0; }
 .pair-lines span { color: var(--text-2); font-weight: 500; font-size: 12px; white-space: nowrap; }
 .modal-body .stack { gap: 14px; }
+
+/* ---------- Oponentes, Drops y Baralho inicial ---------- */
+.panels.opp-grid { grid-template-columns: 300px minmax(0, 1fr); }
+.panels.starter-grid { grid-template-columns: 250px minmax(0, 1fr); }
+.panels.drops-grid { grid-template-columns: minmax(0, 1fr) 336px; }
+.panel-head h2.big { font-size: 18px; }
+.panel-head .head-right { display: flex; align-items: center; gap: 10px; }
+.panel-head .head-right .field { min-width: 190px; }
+.toolbar.wrap { flex-wrap: wrap; }
+.toolbar.wrap .search { flex: 1 1 90px; min-width: 90px; }
+.toolbar.wrap { gap: 6px; flex-wrap: nowrap; }
+.toolbar.wrap .btn { flex: none; white-space: nowrap; }
+.toolbar.wrap .btn { padding-left: 11px; padding-right: 11px; }
+.pool-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.pool-body > .banner { margin-bottom: 12px; }
+.pool-wrap { max-height: none; }
+.pool-table { font-size: 13px; }
+.pool-table td, .pool-table th { padding: 0 14px; height: 40px; white-space: nowrap; }
+.pool-table td:first-child { font-weight: 500; width: 100%; }
+.pool-table tbody tr { cursor: default; }
+.pool-table tbody tr.selected td { background: var(--selected); color: var(--tag-text); font-weight: 600; }
+.pool-table .weight-input { width: 78px; min-width: 0; height: 28px; padding: 0 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.duelist-list { display: grid; align-content: start; gap: 2px; }
+.d-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px 10px; font-size: 13px; font-weight: 500; }
+.d-item:hover { background: var(--soft); }
+.d-item.selected { background: var(--selected); font-weight: 600; }
+.d-item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-item .num, .d-item .pool-state { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.d-item .pool-state.edited { color: var(--accent); }
+.warn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn-text); flex: none; }
+.foot-note { padding: 8px 2px 0; font-size: 12px; }
+.side-col { display: grid; align-content: start; gap: 14px; min-height: 0; overflow: auto; }
+.side-card { gap: 10px; }
+.side-card h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.side-card .panel-head { margin-bottom: 0; }
+.side-card .btn { width: 100%; }
+.side-card .switch { margin-top: 2px; }
+.rev-list { display: grid; gap: 0; }
+.rev-row { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--border-soft); font-size: 13px; font-weight: 500; }
+.rev-row:last-of-type { border-bottom: 0; }
+.rev-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker { position: relative; }
+.picker-list { display: grid; margin-top: 4px; border-radius: 10px; }
+.picker-list:not(:empty) { border: 1px solid var(--border); background: var(--card); overflow: hidden; }
+.picker-item { text-align: left; background: none; border: 0; padding: 8px 12px; font-size: 13px; border-bottom: 1px solid var(--border-soft); }
+.picker-item:hover, .picker-item:focus-visible { background: var(--soft); }
+.picker-item:last-child { border-bottom: 0; }
+.stack.tight { gap: 8px; }

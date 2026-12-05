@@ -96,14 +96,18 @@ function renderFooter() {
 function renderScreen() {
   const m = ALL.find(x => x.id === app.route) || ALL[0];
   const screen = document.getElementById("screen");
-  const panels = m.id === "cards" || m.id === "fusions";
+  const panels = ["cards", "fusions", "opponents", "drops", "starter"].includes(m.id);
+  const screens = { cards: Cards, fusions: Fusions, opponents: Opponents, drops: Drops, starter: Starter };
   screen.classList.toggle("has-panels", panels);
-  const actions = m.id === "cards" ? Cards.headerActions() : m.id === "fusions" ? Fusions.headerActions() : [];
+  const actions = screens[m.id] ? screens[m.id].headerActions() : [];
   const kids = [el("div", { class: "screen-head" }, el("div", {}, el("h1", {}, t(m.label)), el("p", { class: "subtitle" }, t(m.sub))),
     actions.length ? el("div", { class: "head-actions" }, actions) : null)];
   if (m.id === "project") kids.push(...Project.render());
   else if (m.id === "cards") kids.push(...Cards.render());
   else if (m.id === "fusions") kids.push(...Fusions.render());
+  else if (m.id === "opponents") kids.push(...Opponents.render());
+  else if (m.id === "drops") kids.push(...Drops.render());
+  else if (m.id === "starter") kids.push(...Starter.render());
   else if (m.id === "preferences") kids.push(prefsCard());
   else if (m.id === "log") kids.push(el("pre", { class: "card", id: "log-box" }, app.logLines.join("\n")));
   else kids.push(el("div", { class: "placeholder" }, t("ui.placeholder.soon")));

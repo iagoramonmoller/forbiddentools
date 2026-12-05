@@ -50,15 +50,23 @@ const CardView = {
 };
 
 /* ---------------------------------------------------------------- Restaurar originales */
+/* Claves literales por alcance (el test AST las ve): menú, título, texto, casilla «solo lo seleccionado» y aviso. */
+const RESTORE_KEYS = {
+  cards: { menu: "ui.restore.menu_cards", title: "ui.restore.title_cards", body: "ui.restore.body_cards", only: "ui.restore.only_cards", toast: "ui.restore.toast_cards" },
+  fusions: { menu: "ui.restore.menu_fusions", title: "ui.restore.title_fusions", body: "ui.restore.body_fusions", only: "ui.restore.only_fusions", toast: "ui.restore.toast_fusions" },
+  opponents: { menu: "ui.restore.menu_opponents", title: "ui.restore.title_opponents", body: "ui.restore.body_opponents", only: "ui.restore.only_opponents", toast: "ui.restore.toast_opponents" },
+  drops: { menu: "ui.restore.menu_drops", title: "ui.restore.title_drops", body: "ui.restore.body_drops", only: "ui.restore.only_drops", toast: "ui.restore.toast_drops" },
+  starter: { menu: "ui.restore.menu_starter", title: "ui.restore.title_starter", body: "ui.restore.body_starter", only: "ui.restore.only_starter", toast: "ui.restore.toast_starter" },
+};
 const Restore = {
-  button(scope, getSelection, refresh) {
+  /* getSelection() -> ids/pares elegidos; getPools() -> pools de drop (solo alcance «drops»). */
+  button(scope, getSelection, refresh, getPools) {
     const btn = UI.button(t("ui.restore.button"), { kind: "secondary" });
     btn.append(svg(UI.icons.caret, "ico caret"));
     return UI.menu(btn, async () => {
       const info = await api().restore_info(scope);
-      const cards = scope === "cards";
       return [
-        { label: t(cards ? "ui.restore.menu_cards" : "ui.restore.menu_fusions"), disabled: !info.available, onclick: () => Restore.dialog(scope, getSelection(), refresh) },
+        { label: t(RESTORE_KEYS[scope].menu), disabled: !info.available, onclick: () => Restore.dialog(scope, getSelection(), refresh, getPools ? getPools() : null) },
         { label: t("ui.restore.menu_undo"), disabled: !info.can_undo, onclick: async () => {
           const r = await api().restore_undo();
           if (r.ok) { UI.toast("success", t("ui.restore.toast_undone")); CardView.cache.clear(); await refresh(); }
@@ -66,20 +74,20 @@ const Restore = {
       ];
     });
   },
-  async dialog(scope, selection, refresh) {
-    const cards = scope === "cards";
+  async dialog(scope, selection, refresh, pools) {
+    const K = RESTORE_KEYS[scope];
     const info = await api().restore_info(scope);
-    const only = UI.checkbox(t(cards ? "ui.restore.only_cards" : "ui.restore.only_fusions"), { disabled: !selection.length });
+    const only = UI.checkbox(t(K.only), { disabled: !selection.length });
     const ok = await UI.modal({
-      title: t(cards ? "ui.restore.title_cards" : "ui.restore.title_fusions"), closeLabel: t("ui.common.close"),
-      body: el("div", { class: "stack" }, el("div", {}, t(cards ? "ui.restore.body_cards" : "ui.restore.body_fusions", { n: fmt(info.size) })), only),
+      title: t(K.title), closeLabel: t("ui.common.close"),
+      body: el("div", { class: "stack" }, el("div", {}, t(K.body, { n: fmt(info.size) })), only),
       buttons: [{ label: t("ui.common.cancel"), kind: "secondary", value: false }, { label: t("ui.restore.run"), kind: "primary", value: true }],
     });
     if (ok !== true) return;
-    const res = await api().restore_run(scope, only.input.checked ? selection : null);
+    const res = await api().restore_run(scope, only.input.checked ? selection : null, only.input.checked && pools ? pools : null);
     if (!res.ok && res.motivo) return;
     CardView.cache.clear();
-    UI.toast(res.changed ? "success" : "info", res.changed ? t(cards ? "ui.restore.toast_cards" : "ui.restore.toast_fusions", { changed: fmt(res.changed) }) : t("ui.restore.toast_nothing"));
+    UI.toast(res.changed ? "success" : "info", res.changed ? t(K.toast, { changed: fmt(res.changed) }) : t("ui.restore.toast_nothing"));
     await refresh();
   },
 };
