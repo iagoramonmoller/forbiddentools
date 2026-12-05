@@ -31,9 +31,10 @@ share/python-wheels/
 *.egg
 MANIFEST
 
-# PyInstaller
+# PyInstaller (el .spec de la nueva interfaz SÍ se versiona; dist/ y build/ ya están ignorados arriba)
 *.manifest
 *.spec
+!FM_Suite.spec
 
 # Installer logs
 pip-log.txt
@@ -99,3 +100,5 @@ test_output/
 output/
 debug_*.log
 *.log
+dist_onefile/
+build_onefile/
