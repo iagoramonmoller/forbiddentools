@@ -137,6 +137,7 @@ const Cards = (() => {
       S.sel = S.primary != null ? new Set([S.primary]) : new Set(); S.anchor = S.primary; changed = true;
     }
     drawList(); updateCount();
+    if (S.pendingScroll != null) { const tr = refs.tbody && refs.tbody.querySelector(`tr[data-id="${S.pendingScroll}"]`); if (tr) tr.scrollIntoView({ block: "center" }); S.pendingScroll = null; }
     if (changed || !refs.inspector.firstChild) await loadDetail();
   }
 
@@ -363,5 +364,10 @@ const Cards = (() => {
     await done;
   }
 
-  return { render, headerActions, reload, setArt };
+  /* «Ir ao primeiro erro»: deja la carta indicada seleccionada (sin filtros) antes de abrir la pantalla. */
+  function focus(id) {
+    if (!id) return;
+    S.query = ""; S.type = -1; S.primary = id; S.sel = new Set([id]); S.anchor = id; S.pendingScroll = id;
+  }
+  return { render, headerActions, reload, setArt, focus };
 })();

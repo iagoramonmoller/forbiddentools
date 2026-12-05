@@ -26,7 +26,7 @@ const Generate = (() => {
     const pre = await api().generate_prepare();
     if (!pre.ok) return;
     S.name = pre.name; S.folder = pre.folder; S.options = pre.options; S.patcherAvailable = pre.patcher_available;
-    if (pre.blocked.length) return blocked(pre.blocked.map(i => ({ label: i.area, detail: i.text, route: i.route })));
+    if (pre.blocked.length) return blocked(pre.blocked.map(i => ({ label: i.area, detail: i.text, route: i.route, card_id: i.card_id })));
     return form(pre.items);
   }
 
@@ -36,11 +36,14 @@ const Generate = (() => {
       UI.banner("error", n === 1 ? t("ui.gen.blocked_one") : t("ui.gen.blocked_many", { n })),
       el("div", { class: "gen-rows boxed" }, items.map(i => el("div", { class: "gen-row stack-row" },
         el("span", { class: "gen-label" }, i.label), el("span", { class: "gen-detail wrap" }, i.detail)))));
-    const route = (items.find(i => i.route) || {}).route;
+    const first = items.find(i => i.route) || {}, route = first.route;
     const buttons = [{ label: t("ui.common.close"), kind: "secondary", value: "close" }];
     if (route) buttons.push({ label: t("ui.gen.goto_first"), kind: "primary", value: "goto", id: "gen-goto" });
     const r = await UI.modal({ title: t("ui.gen.blocked_title"), body, buttons, wide: true, closeLabel: t("ui.common.close") });
-    if (r === "goto") go(route);
+    if (r === "goto") {
+      if (route === "cards" && first.card_id) Cards.focus(first.card_id);
+      go(route);
+    }
   }
 
   /* ---------------------------------------------------------------- formulario: nombre y carpeta
