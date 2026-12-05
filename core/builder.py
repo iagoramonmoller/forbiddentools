@@ -113,7 +113,8 @@ class DiscRecompiler:
         title_dither: bool = False,
         title_write_wa: bool = False,
         title_background: Optional[Any] = None,
-        cancel_cb: Optional[Callable[[], bool]] = None
+        cancel_cb: Optional[Callable[[], bool]] = None,
+        write_iso_copy: bool = True
     ) -> DiscRecompilerResult:
         """
         Compila la ROM a partir de la ISO base (o del mod importado, si se eligió como base).
@@ -499,11 +500,12 @@ class DiscRecompiler:
         else:
             res.output_bin = output_image_path
             iso_path = f"{base_no_ext}.iso"
-            try:
-                shutil.copyfile(output_image_path, iso_path)
-                res.output_iso = iso_path
-            except Exception:
-                pass
+            if write_iso_copy:
+                try:
+                    shutil.copyfile(output_image_path, iso_path)
+                    res.output_iso = iso_path
+                except Exception:
+                    pass
 
         cue_path = f"{base_no_ext}.cue"
         target_name = os.path.basename(res.output_bin if res.output_bin else output_image_path)
