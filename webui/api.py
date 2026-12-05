@@ -818,14 +818,6 @@ class Api:
         res = starter_svc.prompt_confirm(s.starter_deck_db, s.card_db, int(cid), int(pool), str(weight))
         return self._starter_reply(pool, res)
 
-    def starter_bump(self, pool: int, cid: int, delta: int) -> Dict[str, Any]:
-        """«+48 peso»: suma `delta` al peso de la carta en el pool (tope 2048)."""
-        s = self._session
-        if not (1 <= int(cid) <= 722):
-            return {"ok": False, "error": i18n.t("opp.card_id_range"), "pool": self._starter_pool(pool), "pools": self.starter_pools()}
-        cur = s.starter_deck_db.get_pool_weight(int(cid), int(pool))
-        return self.starter_set_weight(pool, cid, min(2048, cur + int(delta)))
-
     def starter_remove(self, pool: int, cid: int) -> Dict[str, Any]:
         s = self._session
         message = starter_svc.remove_card(s.starter_deck_db, s.card_db, int(cid), f"Pool {int(pool)}")

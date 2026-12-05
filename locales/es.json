@@ -815,7 +815,6 @@
   "ui.starter.import": "Importar de mod…",
   "ui.starter.reset": "Reset Vanilla",
   "ui.starter.remove": "Quitar",
-  "ui.starter.bump": "+{n} peso",
   "ui.starter.normalize": "Normalizar pools",
   "ui.starter.apply": "Aplicar peso",
   "ui.starter.pct_title": "Definir probabilidad",

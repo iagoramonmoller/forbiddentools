@@ -261,7 +261,6 @@ const Opponents = (() => {
 
 /* ================================================================ Baralho inicial */
 const Starter = (() => {
-  const BUMP = 48;
   const S = { pool: 0, q: "", pools: [], data: null, sel: null };
   const refs = {};
 
@@ -307,7 +306,6 @@ const Starter = (() => {
     const bar = el("div", { class: "toolbar wrap" }, search,
       UI.button(t("ui.pool.add_btn"), { kind: "secondary", onclick: addCard }),
       UI.button(t("ui.starter.remove"), { kind: "secondary", disabled: !row, onclick: removeCard }),
-      UI.button(t("ui.starter.bump", { n: BUMP }), { kind: "secondary", disabled: !row, onclick: bump }),
       UI.button(t("ui.starter.normalize"), { kind: "secondary", onclick: normalize }),
       UI.button(t("ui.starter.apply"), { id: "st-apply", disabled: !row, onclick: probabilityDialog }));
     const kids = [head, bar];
@@ -337,14 +335,6 @@ const Starter = (() => {
     if (!row) return;
     if (!await Pool.confirm(t("ui.pool.remove_title"), t("ui.pool.remove_body", { name: "#" + pad3(row.id) + " " + row.name }), t("ui.pool.remove_run"), true)) return;
     const r = await Pool.api().starter_remove(S.pool, row.id);
-    UI.toast("success", r.message);
-    await after(r);
-  }
-  async function bump() {
-    const row = current();
-    if (!row) return;
-    const r = await Pool.api().starter_bump(S.pool, row.id, BUMP);
-    if (!r.ok) { UI.toast("error", r.error); return; }
     UI.toast("success", r.message);
     await after(r);
   }
