@@ -202,18 +202,22 @@ def apply_equalize(plan: EqualizePlan, op: str, pool_name: str) -> Tuple[Dict, i
 # ----------------------------------------------------------------------
 # Asignar otra carta
 # ----------------------------------------------------------------------
-def assign_card(duelist, pool_name: str, card_text: str, weight_text: str) -> DropEdit:
+def resolve_card(card_text: str) -> Optional[int]:
+    """Id de carta a partir de un número (1-722) o de parte del nombre; None si no hay coincidencia."""
     txt = card_text.strip()
-    cid = None
     if txt.isdigit():
         val = int(txt)
         if 1 <= val <= 722:
-            cid = val
-    if cid is None:
-        for i, name in CARD_NAMES.items():
-            if txt.lower() in name.lower():
-                cid = i
-                break
+            return val
+    for i, name in CARD_NAMES.items():
+        if txt.lower() in name.lower():
+            return i
+    return None
+
+
+def assign_card(duelist, pool_name: str, card_text: str, weight_text: str) -> DropEdit:
+    txt = card_text.strip()
+    cid = resolve_card(txt)
     if not cid:
         return DropEdit(False, Issue("drops.card_not_found", {"query": txt}))
     try:
@@ -223,6 +227,28 @@ def assign_card(duelist, pool_name: str, card_text: str, weight_text: str) -> Dr
     duelist.set_card_weight(pool_name, cid, w)
     return DropEdit(True, None, msg("drops.assign_card", cid=cid, name=duelist.name, pool_name=pool_name, w=w),
                     card_id=cid, weight=w)
+
+
+def replace_card(drop_db, duelist_id: int, pool_name: str, old_cid: int, card_text: str) -> DropEdit:
+    """«Atribuir outra carta»: a carta nueva toma el peso de la actual y la actual sale del pool (la suma no cambia).
+    Se rechaza si la nueva ya está en el pool o es la misma. ok=False sin error: no hay duelista (no se hace nada)."""
+    d = drop_db.get_duelist(duelist_id)
+    if not d:
+        return DropEdit(False)
+    txt = card_text.strip()
+    new_cid = resolve_card(txt)
+    if not new_cid:
+        return DropEdit(False, Issue("drops.card_not_found", {"query": txt}))
+    if new_cid == old_cid:
+        return DropEdit(False, Issue("drops.replace_same_card", {}))
+    if d.get_card_weight(pool_name, new_cid) > 0:
+        return DropEdit(False, Issue("drops.replace_already_in_pool", {"name": get_card_name(new_cid), "pool_name": pool_name}))
+    w = d.get_card_weight(pool_name, old_cid)
+    if w <= 0:
+        return DropEdit(False, Issue("drops.replace_no_weight", {}))
+    d.set_card_weight(pool_name, old_cid, 0)
+    d.set_card_weight(pool_name, new_cid, w)
+    return DropEdit(True, None, msg("drops.assign_card", cid=new_cid, name=d.name, pool_name=pool_name, w=w), card_id=new_cid, weight=w)
 
 
 # ----------------------------------------------------------------------
@@ -401,3 +427,51 @@ def import_drops_from_mod(drop_db, path: str) -> int:
     mod_wa = mod_disc.extract_file(wa_k)
     mod_exe = mod_disc.extract_file(slus_k) if slus_k else None
     return drop_db.import_from_mod(mod_wa, mod_exe, include_deck=False)
+
+
+# ----------------------------------------------------------------------
+# Pantalla nueva (webui): datos simples
+# ----------------------------------------------------------------------
+def table_rows(drop_db, card_db, duelist_id: int, pool_name: str, query: str = "") -> Optional[dict]:
+    """Drops activos del pool: filas {id, name, type_id, weight, pct}, suma y si es válida. None si no hay duelista."""
+    tab = drops_table(drop_db, card_db, duelist_id, pool_name, query, True)
+    if tab is None:
+        return None
+    d = drop_db.get_duelist(duelist_id)
+    pool_sum = d.get_pool_sum(pool_name)
+    rows = []
+    for r in tab.rows:
+        card = card_db.get(r.card_id)
+        rows.append({"id": r.card_id, "name": r.values[1], "type_id": card.type_id if card else 0, "weight": r.weight,
+                     "pct": round(r.weight / float(POOL_TARGET_SUM) * 100.0, 4)})
+    return {"rows": rows, "sum": pool_sum, "target": POOL_TARGET_SUM, "ok": tab.sum_ok}
+
+
+def save_summary(drop_db, duelist_id: int, pool_name: str, cid: int) -> dict:
+    """Estado real tras guardar un peso: peso guardado, suma del pool y si la carta quedó fuera (peso 0)."""
+    d = drop_db.get_duelist(duelist_id)
+    w = d.get_card_weight(pool_name, cid) if d else 0
+    s = d.get_pool_sum(pool_name) if d else 0
+    return {"weight": w, "pct": round(w / float(POOL_TARGET_SUM) * 100.0, 4), "sum": s, "ok": s == POOL_TARGET_SUM, "removed": w == 0}
+
+
+def reverse_hits(drop_db, query: str, limit: int = 50) -> dict:
+    """Buscador inverso con datos simples: quién da la(s) carta(s) que coinciden. {total, rows:[{duelist_id, name, pool, weight}]}."""
+    q = query.strip().lower()
+    if not q:
+        return {"total": 0, "rows": []}
+    matched = []
+    if q.isdigit() and 1 <= int(q) <= 722:
+        matched.append(int(q))
+    for cid, name in CARD_NAMES.items():
+        if q in name.lower() and cid not in matched:
+            matched.append(cid)
+        if len(matched) >= 15:
+            break
+    hits = []
+    for cid in matched:
+        hits.extend(drop_db.search_card_drops(cid))
+    hits.sort(key=lambda x: x["percentage"], reverse=True)
+    rows = [{"duelist_id": h["duelist_id"], "name": h["duelist_name"], "pool": h["pool_name"], "weight": h["weight"],
+             "card_id": h["card_id"], "card_name": h["card_name"]} for h in hits[:limit]]
+    return {"total": len(hits), "rows": rows}

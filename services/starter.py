@@ -418,3 +418,50 @@ def add_preview(db, cid: int, pool_index: int, weight: int) -> dict:
     current = db.get_pool_weight(cid, pool_index)
     total = pool.total_weight - current + max(0, int(weight))
     return {"pool_total": total, "over": total > 2048, "current": current}
+
+
+# ----------------------------------------------------------------------
+# Pantalla nueva (webui): pools y filas con datos simples
+# ----------------------------------------------------------------------
+def pool_overview(db) -> List[dict]:
+    """Los pools del mazo inicial: índice, nº de cartas activas, suma de pesos y si fueron editados desde la carga."""
+    return [{"index": p.index, "draws": p.draws, "sum": p.total_weight, "ok": p.total_weight == 2048,
+             "cards": sum(1 for w in p.weights if w > 0), "edited": p.is_modified()} for p in db.pools]
+
+
+def pool_rows(db, card_db, pool_index: int, query: str = "") -> Optional[dict]:
+    """Cartas activas del pool {id, name, type_id, weight, pct}. None si el pool no existe."""
+    if not (0 <= pool_index < len(db.pools)):
+        return None
+    q = query.strip().lower()
+    pool = db.pools[pool_index]
+    rows = []
+    for item in db.get_active_cards(pool_filter=pool_index):
+        cid = item["card_id"]
+        name = card_display_name(card_db, cid)
+        if q and q not in name.lower() and q not in str(cid):
+            continue
+        card = card_object(card_db, cid)
+        rows.append({"id": cid, "name": name, "type_id": card.type_id if card else 0, "weight": item["weight"],
+                     "pct": round(item["weight"] / 2048.0 * 100.0, 4)})
+    return {"rows": rows, "sum": pool.total_weight, "target": 2048, "ok": pool.total_weight == 2048,
+            "edited": pool.is_modified(), "draws": pool.draws}
+
+
+def weight_from_pct(db, pool_index: int, pct_text: str) -> Optional[int]:
+    """Peso (1..2048) que da la probabilidad pedida en el pool; None si no es un número."""
+    try:
+        pct = float(pct_text.strip().replace(",", "."))
+    except ValueError:
+        return None
+    if pct != pct or pct < 0:
+        return None
+    return max(1, min(2048, int(round(pct / 100.0 * 2048))))
+
+
+def pct_invalid_text() -> str:
+    return msg("ui.starter.pct_invalid")
+
+
+def import_none_text() -> str:
+    return msg("ui.starter.import_none")

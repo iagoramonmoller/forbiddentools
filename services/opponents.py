@@ -183,3 +183,49 @@ def import_decks_from_mod(drop_db, path: str) -> int:
     mod_exe = mod_disc.extract_file(slus_key)
     mod_wa = mod_disc.extract_file(wa_key)
     return drop_db.import_deck_from_mod(mod_wa, mod_exe)
+
+
+# ----------------------------------------------------------------------
+# Pantalla nueva (webui): lista de duelistas, añadir carta al pool y filas con datos simples
+# ----------------------------------------------------------------------
+def duelist_rows(drop_db, query: str = "") -> List[dict]:
+    """Duelistas (filtrados por nombre o número) con la suma de su pool Deck; ``ok`` = suma exacta de 2048."""
+    q = query.strip().lower()
+    out = []
+    for d in drop_db.duelists:
+        if q and q not in d.name.lower() and q not in str(d.duelist_id) and q not in f"{d.duelist_id:02d}":
+            continue
+        s = d.get_pool_sum(DECK_POOL_NAME)
+        out.append({"id": d.duelist_id, "name": d.name, "sum": s, "ok": s == POOL_TARGET_SUM})
+    return out
+
+
+def pool_rows(drop_db, card_db, duelist_id: int, query: str = "") -> Optional[dict]:
+    """Pool Deck con datos simples: filas {id, name, type_id, weight, pct}, suma y si es válida. None si no hay duelista."""
+    view = pool_view(drop_db, duelist_id, query)
+    if view is None:
+        return None
+    rows = []
+    for r in view.rows:
+        card = card_db.get(r.card_id)
+        rows.append({"id": r.card_id, "name": r.name, "type_id": card.type_id if card else 0, "weight": r.weight, "pct": round(r.pct, 4)})
+    return {"rows": rows, "sum": view.pool_sum, "target": POOL_TARGET_SUM, "ok": view.pool_sum == POOL_TARGET_SUM}
+
+
+def add_to_pool(duelist, card_text: str, weight_text: str) -> PoolEdit:
+    """Añade una carta al pool Deck con peso 1..2048 (peso 0 sería quitarla)."""
+    cid, err = parse_pool_card_id(card_text)
+    if err:
+        return PoolEdit(False, err)
+    try:
+        w = int(weight_text.strip())
+    except ValueError:
+        return PoolEdit(False, Issue("opp.weight_invalid", {"max": POOL_TARGET_SUM}))
+    if w < 1:
+        return PoolEdit(False, Issue("opp.weight_invalid", {"max": POOL_TARGET_SUM}))
+    return set_pool_weight(duelist, cid, str(w))
+
+
+def import_log_line(count: int, path: str) -> str:
+    import os
+    return msg("ui.opponents.log_import", n=count, file=os.path.basename(path))
