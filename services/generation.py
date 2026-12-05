@@ -186,12 +186,16 @@ def existing_files(path: str, options: Optional["GenOptions"] = None) -> List[st
     o = options or GenOptions()
     stem = os.path.splitext(path)[0]
     folder = os.path.dirname(path) or "."
-    cands = [stem + ".bin", stem + ".iso", stem + ".cue"] if o.write_image else []
-    if os.path.isdir(folder):
+    cands = [stem + ".bin", stem + ".cue"] if o.write_image else []
+    if o.write_iso:
+        cands.append(stem + ".iso")
+    if o.write_changelog and os.path.isdir(folder):
         cands += [os.path.join(folder, n) for n in os.listdir(folder)
                   if n.lower().startswith(os.path.basename(stem).lower() + "_changelog")]
     if o.export_patch:
         cands.append(patch_folder(path))
+    if o.save_project:
+        cands.append(stem + ".fmproj")
     return [os.path.basename(p) + (os.sep if os.path.isdir(p) else "") for p in cands if os.path.exists(p)]
 
 
@@ -230,8 +234,9 @@ def precheck(flow: ProjectFlow) -> Dict[str, Any]:
         folder = default_folder(flow)        # carpeta de salida por defecto de Preferencias; si no existe, la de la ISO original
     opts = options_from(prefs=p)
     return {"ok": True, "items": items, "blocked": issues, "name": suggest_name(flow), "folder": folder,
-            "options": {"write_image": True, "export_patch": opts.export_patch, "include_patcher": bool(p.get("gen_include_patcher", True)),
-                        "verify_after": opts.verify_after, "verify_before": opts.verify_before},
+            "options": {"write_image": opts.write_image, "write_iso": opts.write_iso, "write_changelog": opts.write_changelog,
+                        "export_patch": opts.export_patch, "include_patcher": bool(p.get("gen_include_patcher", True)),
+                        "save_project": opts.save_project, "verify_after": opts.verify_after, "verify_before": opts.verify_before},
             "patcher_available": patcher_pack.available()}
 
 
@@ -274,18 +279,24 @@ def describe_success(res: Dict[str, Any], out_path: str, sha256: str = "", extra
 
 @dataclass
 class GenOptions:
-    """Qué produce la generación. ``write_image``: .bin (+ .iso) y .cue; ``export_patch``: parche BPS + manifest.json en
-    ``<nombre>_patch``; ``include_patcher``: copia del aplicador junto al parche; ``verify_before``: firma de la base antes de
-    empezar; ``verify_after``: reabre la imagen y la comprueba."""
+    """Qué produce la generación (todo desmarcable). ``write_image``: .bin y .cue; ``write_iso``: la copia .iso; ``write_changelog``;
+    ``export_patch``: parche BPS + manifest.json en ``<nombre>_patch``; ``include_patcher``: copia del aplicador junto al parche;
+    ``save_project``: .fmproj junto a la salida con el mismo nombre; ``verify_before``: firma de la base antes de empezar;
+    ``verify_after``: comprueba la imagen generada (aunque no se publique). Debe haber al menos una salida de imagen o parche
+    (``has_output``): el changelog y el proyecto solos no cuentan."""
     write_image: bool = True
+    write_iso: bool = True
+    write_changelog: bool = True
     export_patch: bool = False
     include_patcher: bool = False
+    save_project: bool = False
     verify_before: bool = False
     verify_after: bool = False
 
+    def has_output(self) -> bool:
+        return bool(self.write_image or self.write_iso or self.export_patch)
+
     def normalized(self) -> "GenOptions":
-        if not self.write_image and not self.export_patch:
-            self.write_image = True
         self.include_patcher = bool(self.include_patcher and self.export_patch and patcher_pack.available())
         return self
 
@@ -294,10 +305,12 @@ def options_from(form: Optional[Dict[str, Any]] = None, prefs: Optional[Dict[str
     """Opciones a partir de las preferencias (``gen_*``) y de lo marcado en el formulario (que manda)."""
     p = prefs if prefs is not None else prefs_svc.load_prefs()
     f = form or {}
-    return GenOptions(write_image=bool(f.get("write_image", True)), export_patch=bool(f.get("export_patch", p.get("gen_export_patch", False))),
-                      include_patcher=bool(f.get("include_patcher", p.get("gen_include_patcher", True))),
-                      verify_before=bool(f.get("verify_before", p.get("gen_verify_before", True))),
-                      verify_after=bool(f.get("verify_after", p.get("gen_verify_after", True)))).normalized()
+
+    def pick(key: str) -> bool:
+        return bool(f.get(key, p.get("gen_" + key, prefs_svc.GEN_DEFAULTS.get("gen_" + key, False))))
+    return GenOptions(write_image=pick("write_image"), write_iso=pick("write_iso"), write_changelog=pick("write_changelog"),
+                      export_patch=pick("export_patch"), include_patcher=pick("include_patcher"), save_project=pick("save_project"),
+                      verify_before=pick("verify_before"), verify_after=pick("verify_after")).normalized()
 
 
 class _Fail(Exception):
@@ -332,7 +345,7 @@ class GenerationJob:
 
     @staticmethod
     def stage_list(o: GenOptions) -> List[str]:
-        return ["prepare", "write", "edc"] + (["verify"] if o.verify_after and o.write_image else []) + (["patch"] if o.export_patch else [])
+        return ["prepare", "write", "edc"] + (["verify"] if o.verify_after else []) + (["patch"] if o.export_patch else [])
 
     def _spans(self) -> Dict[str, tuple]:
         """Tramo (inicio, fin) de la barra (0..1) de cada bloque: el núcleo ocupa lo que dejan la verificación y el parche."""
@@ -426,6 +439,8 @@ class GenerationJob:
             tmp_out = os.path.join(tmp, os.path.basename(self.out_path))
             extra = dict(self.extra or {})
             extra["cancel_cb"] = self._cancelled
+            if not o.write_iso:
+                extra["write_iso_copy"] = False        # el núcleo no hace la copia .iso (por defecto la hace)
             res = self.flow.generate_rom(tmp_out, progress_cb=self._progress, extra=extra, warning_cb=self._ask)
             if not res.get("ok"):
                 return self._describe_failure(res)
@@ -453,14 +468,27 @@ class GenerationJob:
                     raise _Fail(str(msg("gen.err_patch")), "patch")
                 patch_info = pe
                 sha = sha or pe["manifest_data"]["output"]["sha256"]
+            tmp_project = ""
+            if o.save_project:
+                tmp_project = self._save_project(tmp, stem)
             if self._cancelled():
                 raise BuildCancelled()
-            return self._publish(res, tmp, folder, stem, sha, checks, patch_info)
+            return self._publish(res, tmp, folder, stem, sha, checks, patch_info, tmp_project)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def _save_project(self, tmp: str, stem: str) -> str:
+        """Guarda el .fmproj en la carpeta temporal (se publica con el resto); devuelve su ruta o lanza ``_Fail``."""
+        flow = self.flow
+        keep = (flow.project_path, flow._clean)
+        r = flow.save_project(os.path.join(tmp, stem + ".fmproj"))
+        flow.project_path, flow._clean = keep       # hasta publicar, el proyecto «actual» y el aviso de cambios siguen como estaban
+        if not r.get("ok"):
+            raise _Fail(str(msg("gen.err_project", error=str(r.get("error") or r.get("motivo") or ""))), "edc")
+        return r["path"]
+
     def _publish(self, res: Dict[str, Any], tmp: str, folder: str, stem: str, sha: str, checks: List[Dict[str, Any]],
-                 patch_info: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+                 patch_info: Optional[Dict[str, Any]], tmp_project: str = "") -> Dict[str, Any]:
         """Último paso: mueve lo temporal a la carpeta de salida (reemplazando). Después de esto ya no se puede cancelar."""
         o, done_paths = self.options, []
         final = dict(res)
@@ -480,13 +508,20 @@ class GenerationJob:
                 p = res.get(key)
                 if not local(p):
                     continue
-                if key != "changelog" and not o.write_image:
+                wanted = {"bin": o.write_image, "cue": o.write_image, "iso": o.write_iso, "changelog": o.write_changelog}[key]
+                if not wanted:
                     final[key] = ""
                     continue
                 dst = os.path.join(folder, os.path.basename(p))
                 place(p, dst)
                 final[key] = dst
             extra_files: List[tuple] = []
+            if tmp_project:
+                dst = os.path.join(folder, stem + ".fmproj")
+                place(tmp_project, dst)
+                self.flow.project_path = dst
+                self.flow.mark_clean()
+                extra_files.append(("project", dst))
             patch_summary = None
             if patch_info:
                 pdir = os.path.join(folder, stem + PATCH_DIR_SUFFIX)
@@ -508,14 +543,15 @@ class GenerationJob:
                 self.log(str(msg("gen.log_patch", path=patch_summary["patch"], size=patch_summary["patch_size_text"])), "info")
         except _Fail:
             raise
-        out_path = self.out_path if o.write_image else os.path.join(folder, stem + ".bin")
+        out_path = self.out_path if (o.write_image or o.write_iso) else os.path.join(folder, stem + ".bin")
         desc = describe_success(final, out_path, sha256=sha, extra_files=extra_files)
         desc["verified"] = bool(checks) and all(c["ok"] for c in checks)
         desc["checks"] = checks
         desc["patch"] = patch_summary
         desc["folder"] = folder
-        desc["options"] = {"write_image": o.write_image, "export_patch": o.export_patch, "verify_after": "verify" in self.stages}
-        if not o.write_image:
+        desc["options"] = {"write_image": o.write_image, "write_iso": o.write_iso, "write_changelog": o.write_changelog,
+                           "export_patch": o.export_patch, "save_project": o.save_project, "verify_after": "verify" in self.stages}
+        if not (o.write_image or o.write_iso):
             desc["image"] = ""
         return desc
 

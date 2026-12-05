@@ -1064,7 +1064,6 @@
   "ui.gen.folder": "Pasta de saída",
   "ui.gen.choose_folder": "Escolher…",
   "ui.gen.run": "Gerar nova ROM",
-  "ui.gen.files_note": "Grava a imagem (.bin e .iso), o .cue e o changelog.",
   "ui.gen.running": "Gerando…",
   "ui.gen.stage_prepare": "Preparando dados e motor",
   "ui.gen.stage_write": "Gravando cartas e fusões",
@@ -1197,5 +1196,14 @@
   "patcher.err_disk": "Espaço insuficiente na pasta de saída: livres {free} MB, necessários ~{need} MB.",
   "patcher.err_patch_error": "Não foi possível aplicar o patch ({detail}). O arquivo pode estar corrompido.",
   "patcher.err_result_mismatch": "A ROM gerada não confere com o hash do manifest; nada foi gravado.",
-  "patcher.err_write": "Não foi possível gravar a ROM: {detail}"
+  "patcher.err_write": "Não foi possível gravar a ROM: {detail}",
+  "gen.err_no_output": "Marque pelo menos uma saída: ROM (.bin e .cue), cópia .iso ou patch.",
+  "gen.err_project": "Não foi possível salvar o projeto (.fmproj): {error}. Nada foi gravado na pasta de saída.",
+  "ui.gen.opt_iso": "Gravar a cópia .iso",
+  "ui.gen.opt_changelog": "Gravar o changelog (.md)",
+  "ui.gen.opt_project": "Salvar o projeto (.fmproj) com o mesmo nome",
+  "ui.prefs.gen_image": "Gravar a ROM (.bin e .cue)",
+  "ui.prefs.gen_iso": "Gravar a cópia .iso",
+  "ui.prefs.gen_changelog": "Gravar o changelog (.md)",
+  "ui.prefs.gen_project": "Salvar o projeto (.fmproj) ao gerar"
 }

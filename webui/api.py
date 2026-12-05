@@ -418,6 +418,8 @@ class Api:
         out = gen_svc.output_path(folder, name)
         if out["ok"]:
             opts = gen_svc.options_from(options)
+            if not opts.has_output():
+                return {"ok": False, "motivo": "no_output", "error": str(i18n.t("gen.err_no_output"))}
             out["exists"] = gen_svc.existing_files(out["path"], opts)
             out["stages"] = gen_svc.GenerationJob.stage_list(opts)
         return out
@@ -430,6 +432,8 @@ class Api:
         if not out["ok"]:
             return out
         opts = gen_svc.options_from(options)
+        if not opts.has_output():
+            return {"ok": False, "motivo": "no_output", "error": str(i18n.t("gen.err_no_output"))}
         self._job = gen_svc.GenerationJob(self._flow, out["path"], lambda ev: self.emit("generate", ev),
                                           extra=self._title.build_extra(), log=self._log_line, options=opts)
         self._job.start()

@@ -1064,7 +1064,6 @@
   "ui.gen.folder": "Carpeta de salida",
   "ui.gen.choose_folder": "Elegir…",
   "ui.gen.run": "Generar nueva ROM",
-  "ui.gen.files_note": "Graba la imagen (.bin e .iso), el .cue y el changelog.",
   "ui.gen.running": "Generando…",
   "ui.gen.stage_prepare": "Preparando datos y motor",
   "ui.gen.stage_write": "Grabando cartas y fusiones",
@@ -1197,5 +1196,14 @@
   "patcher.err_disk": "Espacio insuficiente en la carpeta de salida: {free} MB libres, ~{need} MB necesarios.",
   "patcher.err_patch_error": "No se pudo aplicar el parche ({detail}). El archivo puede estar dañado.",
   "patcher.err_result_mismatch": "La ROM resultante no coincide con el hash del manifiesto; no se grabó nada.",
-  "patcher.err_write": "No se pudo grabar la ROM: {detail}"
+  "patcher.err_write": "No se pudo grabar la ROM: {detail}",
+  "gen.err_no_output": "Marca al menos una salida: ROM (.bin y .cue), copia .iso o parche.",
+  "gen.err_project": "No se pudo guardar el proyecto (.fmproj): {error}. No se escribió nada en la carpeta de salida.",
+  "ui.gen.opt_iso": "Grabar la copia .iso",
+  "ui.gen.opt_changelog": "Grabar el changelog (.md)",
+  "ui.gen.opt_project": "Guardar el proyecto (.fmproj) con el mismo nombre",
+  "ui.prefs.gen_image": "Grabar la ROM (.bin y .cue)",
+  "ui.prefs.gen_iso": "Grabar la copia .iso",
+  "ui.prefs.gen_changelog": "Grabar el changelog (.md)",
+  "ui.prefs.gen_project": "Guardar el proyecto (.fmproj) al generar"
 }

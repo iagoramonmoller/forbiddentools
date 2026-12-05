@@ -16,7 +16,8 @@ LANGUAGES = ("pt", "en", "es")
 THEMES = ("light", "dark")
 # Geración: carpeta de salida por defecto ("" = la carpeta de la ISO original), exportar el parche BPS por defecto, incluir el
 # aplicador junto al parche, comprobar la firma de la base antes de generar y verificar la imagen al terminar.
-GEN_DEFAULTS: Dict[str, Any] = {"gen_folder": "", "gen_export_patch": False, "gen_include_patcher": True,
+GEN_DEFAULTS: Dict[str, Any] = {"gen_folder": "", "gen_write_image": True, "gen_write_iso": True, "gen_write_changelog": True,
+                                "gen_export_patch": False, "gen_include_patcher": True, "gen_save_project": False,
                                 "gen_verify_before": True, "gen_verify_after": True}
 DEFAULTS: Dict[str, Any] = {"language": "pt", "theme": "light", "remember_session": True, "last_iso": "", **GEN_DEFAULTS}
 _ALWAYS_SAVED = ("language", "theme")   # las demás claves solo se escriben cuando se cambian

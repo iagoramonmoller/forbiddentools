@@ -59,33 +59,35 @@ const Generate = (() => {
       if (p) { folder.input.value = p; S.folder = p; }
     } });
     const O = S.options;
-    /* Siempre queda al menos una salida marcada: al desmarcar la última, esa casilla vuelve a marcarse. */
-    const optImage = UI.checkbox(t("ui.gen.opt_image"), { checked: O.write_image, onchange: (v) => {
-      O.write_image = v;
-      if (!v && !O.export_patch) { O.write_image = true; optImage.input.checked = true; }
-      sync();
-    } });
-    const optPatch = UI.checkbox(t("ui.gen.opt_patch"), { checked: O.export_patch, onchange: (v) => {
-      O.export_patch = v;
-      if (!v && !O.write_image) { O.export_patch = true; optPatch.input.checked = true; }
-      sync();
-    } });
-    const optPatcher = UI.checkbox(t("ui.gen.opt_patcher"), { checked: O.include_patcher && S.patcherAvailable, disabled: !S.patcherAvailable || !O.export_patch,
-      onchange: (v) => { O.include_patcher = v; } });
-    const optVerify = UI.checkbox(t("ui.gen.opt_verify"), { checked: O.verify_after, onchange: (v) => { O.verify_after = v; } });
-    optImage.input.id = "gen-opt-image"; optPatch.input.id = "gen-opt-patch"; optPatcher.input.id = "gen-opt-patcher"; optVerify.input.id = "gen-opt-verify";
+    /* Cada salida se marca o desmarca por separado; sin imagen (.bin/.iso) ni patch no se puede generar (aviso + botón desactivado). */
+    const box = (id, key, label) => {
+      const c = UI.checkbox(label, { checked: !!O[key], onchange: (v) => { O[key] = v; sync(); } });
+      c.input.id = id;
+      return c;
+    };
+    const optImage = box("gen-opt-image", "write_image", t("ui.gen.opt_image"));
+    const optIso = box("gen-opt-iso", "write_iso", t("ui.gen.opt_iso"));
+    const optChangelog = box("gen-opt-changelog", "write_changelog", t("ui.gen.opt_changelog"));
+    const optPatch = box("gen-opt-patch", "export_patch", t("ui.gen.opt_patch"));
+    const optPatcher = box("gen-opt-patcher", "include_patcher", t("ui.gen.opt_patcher"));
+    optPatcher.input.checked = !!(O.include_patcher && S.patcherAvailable);
+    const optProject = box("gen-opt-project", "save_project", t("ui.gen.opt_project"));
+    const optVerify = box("gen-opt-verify", "verify_after", t("ui.gen.opt_verify"));
+    const none = el("div", { class: "field-error", id: "gen-opt-none" }, t("gen.err_no_output"));
+    const note = el("div", { class: "opt-note", id: "gen-opt-note" }, t("ui.gen.opt_patcher_missing"));
     const sync = () => {
       optPatcher.input.disabled = !S.patcherAvailable || !O.export_patch;
-      optVerify.input.disabled = !O.write_image;
       note.hidden = !(O.export_patch && !S.patcherAvailable);
+      const has = !!(O.write_image || O.write_iso || O.export_patch);
+      none.hidden = has;
+      const go = document.getElementById("gen-run");
+      if (go) go.disabled = !has;
     };
-    const note = el("div", { class: "opt-note", id: "gen-opt-note" }, t("ui.gen.opt_patcher_missing"));
     const body = el("div", { class: "stack", id: "gen-form" },
       lines(items.map(i => ({ mark: i.status, label: i.label, detail: i.detail }))),
       name, el("div", { class: "gen-folder-row" }, folder, pick),
-      el("div", { class: "stack tight", id: "gen-options" }, el("div", { class: "opts-title" }, t("ui.gen.opts_title")), optImage, optPatch, optPatcher, optVerify, note), err,
-      el("div", { class: "muted" }, t("ui.gen.files_note")));
-    sync();
+      el("div", { class: "stack tight", id: "gen-options" }, el("div", { class: "opts-title" }, t("ui.gen.opts_title")), optImage, optIso, optChangelog, optPatch, optPatcher, optProject, optVerify, note, none), err);
+    queueMicrotask(sync);
     const run = async (close) => {
       S.name = name.input.value; S.folder = folder.input.value;
       const chk = await api().generate_check_output(S.folder, S.name, S.options);
@@ -214,7 +216,7 @@ const Generate = (() => {
     if (r.patch) buttons.push({ label: t("ui.gen.open_patch_folder"), kind: "secondary", value: "patch", id: "gen-open-patch" });
     if (r.changelog) buttons.push({ label: t("ui.gen.open_changelog"), kind: "secondary", value: "changelog", id: "gen-open-changelog" });
     buttons.push({ label: t("ui.gen.finish"), kind: "primary", value: "ok", id: "gen-finish" });
-    const title = r.verified ? t("ui.gen.done_title_verified") : (r.options && !r.options.write_image ? t("ui.gen.done_title_patch") : t("ui.gen.done_title"));
+    const title = r.verified ? t("ui.gen.done_title_verified") : (r.options && !(r.options.write_image || r.options.write_iso) ? t("ui.gen.done_title_patch") : t("ui.gen.done_title"));
     const pick = await UI.modal({ title, body, buttons, closeLabel: t("ui.common.close"), wide: !!checks });
     if (pick === "folder") await api().open_path(r.folder);
     else if (pick === "patch") await api().open_path(r.patch.folder);

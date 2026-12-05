@@ -1064,7 +1064,6 @@
   "ui.gen.folder": "Output folder",
   "ui.gen.choose_folder": "Choose…",
   "ui.gen.run": "Generate new ROM",
-  "ui.gen.files_note": "Writes the image (.bin and .iso), the .cue and the changelog.",
   "ui.gen.running": "Generating…",
   "ui.gen.stage_prepare": "Preparing data and engine",
   "ui.gen.stage_write": "Writing cards and fusions",
@@ -1197,5 +1196,14 @@
   "patcher.err_disk": "Not enough space in the output folder: {free} MB free, ~{need} MB needed.",
   "patcher.err_patch_error": "The patch could not be applied ({detail}). The file may be corrupted.",
   "patcher.err_result_mismatch": "The resulting ROM does not match the manifest hash; nothing was written.",
-  "patcher.err_write": "The ROM could not be written: {detail}"
+  "patcher.err_write": "The ROM could not be written: {detail}",
+  "gen.err_no_output": "Select at least one output: ROM (.bin and .cue), .iso copy or patch.",
+  "gen.err_project": "The project (.fmproj) could not be saved: {error}. Nothing was written to the output folder.",
+  "ui.gen.opt_iso": "Write the .iso copy",
+  "ui.gen.opt_changelog": "Write the changelog (.md)",
+  "ui.gen.opt_project": "Save the project (.fmproj) with the same name",
+  "ui.prefs.gen_image": "Write the ROM (.bin and .cue)",
+  "ui.prefs.gen_iso": "Write the .iso copy",
+  "ui.prefs.gen_changelog": "Write the changelog (.md)",
+  "ui.prefs.gen_project": "Save the project (.fmproj) when generating"
 }

@@ -474,8 +474,12 @@ const Prefs = (() => {
     const clear = UI.button(t("ui.prefs.gen_clear"), { kind: "ghost", id: "prefs-gen-clear", disabled: !S.p.gen_folder, onclick: () => save({ gen_folder: "" }) });
     return el("div", { class: "card", id: "prefs-gen" }, el("h2", {}, t("ui.prefs.gen_title")),
       setRow(t("ui.prefs.gen_folder"), el("div", { class: "row tight" }, pick, clear), el("span", { id: "prefs-gen-folder" }, S.p.gen_folder || t("ui.prefs.gen_folder_none"))),
+      setRow(t("ui.prefs.gen_image"), chk("prefs-gen-image", t("ui.prefs.on"), "gen_write_image")),
+      setRow(t("ui.prefs.gen_iso"), chk("prefs-gen-iso", t("ui.prefs.on"), "gen_write_iso")),
+      setRow(t("ui.prefs.gen_changelog"), chk("prefs-gen-changelog", t("ui.prefs.on"), "gen_write_changelog")),
       setRow(t("ui.prefs.gen_patch"), chk("prefs-gen-patch", t("ui.prefs.on"), "gen_export_patch")),
       setRow(t("ui.prefs.gen_patcher"), chk("prefs-gen-patcher", t("ui.prefs.on"), "gen_include_patcher", !S.p.patcher_available)),
+      setRow(t("ui.prefs.gen_project"), chk("prefs-gen-project", t("ui.prefs.on"), "gen_save_project")),
       setRow(t("ui.prefs.gen_verify_before"), chk("prefs-gen-before", t("ui.prefs.on"), "gen_verify_before")),
       setRow(t("ui.prefs.gen_verify_after"), chk("prefs-gen-after", t("ui.prefs.on"), "gen_verify_after")));
   }
