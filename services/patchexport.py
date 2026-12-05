@@ -21,7 +21,8 @@ from services import bps
 from services.version import SUITE_NAME, SUITE_VERSION
 
 FORMAT = 1
-MANIFEST_SUFFIX = ".manifest.json"
+MANIFEST_NAME = "manifest.json"          # nombre fijo, dentro de la carpeta <nombre>_patch
+LEGACY_SUFFIX = ".manifest.json"         # nombre de las primeras versiones (<nombre>.manifest.json): todavía se acepta al leer
 BLOCK = 8 << 20
 CancelCb = Optional[Callable[[], bool]]
 ProgressCb = Optional[Callable[[float], None]]
@@ -51,7 +52,7 @@ def file_info(path: str, cancel: CancelCb = None, progress: ProgressCb = None) -
 
 
 def manifest_name(stem: str) -> str:
-    return stem + MANIFEST_SUFFIX
+    return MANIFEST_NAME
 
 
 def cue_text(bin_name: str) -> str:
@@ -110,9 +111,9 @@ def export_patch(base_path: str, image_path: str, out_dir: str, stem: str, cance
 
 
 def find_manifest(patch_path: str) -> str:
-    """Manifest junto al parche: ``<nombre>.manifest.json`` o, si no existe, ``manifest.json``; "" si no hay."""
+    """Manifest junto al parche: ``manifest.json`` o, si no existe, el antiguo ``<nombre>.manifest.json``; "" si no hay."""
     folder, name = os.path.split(os.path.abspath(patch_path))
-    for cand in (os.path.splitext(name)[0] + MANIFEST_SUFFIX, "manifest.json"):
+    for cand in (MANIFEST_NAME, os.path.splitext(name)[0] + LEGACY_SUFFIX):
         p = os.path.join(folder, cand)
         if os.path.isfile(p):
             return p
