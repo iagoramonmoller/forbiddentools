@@ -93,3 +93,12 @@ def save_prefs(**changes: Any) -> Dict[str, Any]:
     tmp.write_text(json.dumps(to_write, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
     return prefs
+
+
+def reset_prefs() -> Dict[str, Any]:
+    """Apaga el archivo de preferencias (vuelven los valores por defecto) y devuelve las preferencias resultantes."""
+    try:
+        config_path().unlink()
+    except FileNotFoundError:
+        pass
+    return load_prefs()
