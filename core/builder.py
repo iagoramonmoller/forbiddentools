@@ -13,7 +13,7 @@ import os
 import shutil
 from typing import Any, Callable, Optional
 
-from core.cdrom import PS1DiscImage
+from core.cdrom import PS1DiscImage, BuildCancelled
 from core.cards import CardDatabase
 from core.fusions import FusionDatabase
 from core.decks import DeckDatabase
@@ -112,7 +112,8 @@ class DiscRecompiler:
         title_picture: Optional[Any] = None,
         title_dither: bool = False,
         title_write_wa: bool = False,
-        title_background: Optional[Any] = None
+        title_background: Optional[Any] = None,
+        cancel_cb: Optional[Callable[[], bool]] = None
     ) -> DiscRecompilerResult:
         """
         Compila la ROM a partir de la ISO base (o del mod importado, si se eligió como base).
@@ -135,6 +136,8 @@ class DiscRecompiler:
         res = DiscRecompilerResult()
 
         def report(prog: float, text: str):
+            if cancel_cb is not None and cancel_cb():
+                raise BuildCancelled()
             res.log(f"[{int(prog * 100)}%] {text}")
             if progress_cb:
                 progress_cb(prog, text)
@@ -479,7 +482,7 @@ class DiscRecompiler:
         }
         if su_bytes_new is not None:
             files_to_inject[_find_su_key(disc_template)] = su_bytes_new
-        disc_template.inject_files_in_place(files_to_inject, output_filepath=output_image_path)
+        disc_template.inject_files_in_place(files_to_inject, output_filepath=output_image_path, cancel_cb=cancel_cb)
         report(0.92, "Generando formatos de distribución (.iso, .bin, .cue)...")
 
         # Companion formats

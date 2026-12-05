@@ -80,6 +80,10 @@ def encode_mode2_form1_sector(sector: bytearray):
     generate_ecc(sector, zero_address=True)
 
 
+class BuildCancelled(Exception):
+    """El llamador pidió cancelar (``cancel_cb`` devolvió True) mientras se compilaba o se escribía la imagen."""
+
+
 class ISOFileEntry:
     def __init__(self, name: str, lba: int, size: int, is_dir: bool = False):
         self.name = name
@@ -273,18 +277,28 @@ class PS1DiscImage:
 
         return target_file
 
-    def inject_files_in_place(self, files_dict: Dict[str, bytes], output_filepath: Optional[str] = None) -> str:
+    def inject_files_in_place(self, files_dict: Dict[str, bytes], output_filepath: Optional[str] = None,
+                              cancel_cb=None) -> str:
         """
         Injects multiple modified files into the disc image in a single pass.
         Copies the base disc image once, then updates each file's sectors and recalculates EDC/ECC.
+        ``cancel_cb`` (opcional): si devuelve True se lanza ``BuildCancelled`` (se comprueba antes y después de copiar la imagen,
+        al empezar cada archivo y cada 512 sectores); el archivo de salida queda a medias y lo borra quien llama.
         """
+        def check_cancel():
+            if cancel_cb is not None and cancel_cb():
+                raise BuildCancelled()
+
+        check_cancel()
         target_file = output_filepath if output_filepath else self.filepath
         if output_filepath and output_filepath != self.filepath:
             import shutil
             shutil.copyfile(self.filepath, output_filepath)
+        check_cancel()
 
         with open(target_file, "r+b") as f:
             for internal_path, new_content in files_dict.items():
+                check_cancel()
                 key = internal_path.replace("\\", "/").strip("/").upper()
                 if key not in self.file_table:
                     matching = [k for k in self.file_table if k.endswith(key) or k == key]
@@ -303,6 +317,8 @@ class PS1DiscImage:
 
                 num_sectors = len(padded_content) // 2048
                 for i in range(num_sectors):
+                    if i % 512 == 511:
+                        check_cancel()
                     lba = entry.lba + i
                     sec_offset = lba * self.sector_size
                     chunk = padded_content[i * 2048 : (i + 1) * 2048]
