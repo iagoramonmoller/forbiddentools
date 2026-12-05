@@ -17,6 +17,8 @@ O Forbidden Tools (licença MIT, ver `LICENSE`) distribui, no executável, os co
 | Inter (fonte) | 4.x | SIL OFL 1.1 (`webui/static/fonts/OFL.txt`) |
 | Microsoft.Web.WebView2 (DLLs do SDK, via pywebview) | — | Microsoft (redistribuível, ver https://www.nuget.org/packages/Microsoft.Web.WebView2/) |
 | Python (runtime) | 3.15 | PSF-2.0 |
+| Tcl/Tk (só no aplicador de patch, via tkinter) | 8.6 | Tcl/Tk License (BSD-like, https://www.tcl.tk/software/tcltk/license.html) |
+| Ícone Forbidden Tools (`assets/src/forbiddentools.svg/png`) | — | Arte do projeto, mesma licença MIT |
 
 O **Microsoft Edge WebView2 Runtime** NÃO é incluído: é instalado pelo Windows/Microsoft no computador do usuário. / The WebView2 Runtime is not bundled.
 
