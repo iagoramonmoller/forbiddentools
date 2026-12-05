@@ -1205,5 +1205,11 @@
   "ui.prefs.gen_image": "Write the ROM (.bin and .cue)",
   "ui.prefs.gen_iso": "Write the .iso copy",
   "ui.prefs.gen_changelog": "Write the changelog (.md)",
-  "ui.prefs.gen_project": "Save the project (.fmproj) when generating"
+  "ui.prefs.gen_project": "Save the project (.fmproj) when generating",
+  "ui.drops.eq_weights": "Equalize weights",
+  "ui.drops.eq_weights_q": "Equalize weights?",
+  "ui.drops.eq_weights_preview": "Selected opponent, pool {pool}: {n} card(s). Each gets {base}; the {rem} lowest-numbered cards get +1 so the sum is exactly 2048.",
+  "ui.drops.eq_weights_preview_even": "Selected opponent, pool {pool}: {n} card(s), {base} weight each (sum 2048).",
+  "ui.drops.eq_weights_empty": "This opponent's selected pool is empty: nothing to equalize.",
+  "ui.drops.toast_weights": "Weights equalized for {touched} opponent(s). Use “Undo” to go back."
 }

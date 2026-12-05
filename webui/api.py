@@ -749,8 +749,17 @@ class Api:
         plan, err = self._eq_plan(op, pool, all_duelists, did)
         if err:
             return {"ok": False, "error": err.text, "targets": 0, "scope": ""}
-        desc = i18n.t({"categories": "drops.equalize_plan_3", "tec_pow": "drops.equalize_plan_5"}.get(op, "drops.equalize_plan_3"))
-        return {"ok": True, "error": "", "targets": len(plan.targets), "scope": plan.scope, "title": plan.title, "desc": desc}
+        if op == "weights":
+            desc = i18n.t("drops.equalize_plan_7", pool_name=pool)
+        else:
+            desc = i18n.t({"categories": "drops.equalize_plan_3", "tec_pow": "drops.equalize_plan_5"}.get(op, "drops.equalize_plan_3"))
+        out = {"ok": True, "error": "", "targets": len(plan.targets), "scope": plan.scope, "title": plan.title, "desc": desc}
+        if op == "weights":     # vista previa do oponente selecionado: N cartas, peso base e quantas recebem +1 (as de menor ID)
+            d = self._session.drop_db.get_duelist(int(did))
+            n = len([w for w in (d._pool(pool) or []) if w > 0]) if d else 0
+            base, rem = divmod(2048, n) if n else (0, 0)
+            out["preview"] = {"n": n, "base": base, "remainder": rem}
+        return out
 
     def drops_equalize(self, op: str, pool: str, all_duelists: bool, did: int) -> Dict[str, Any]:
         plan, err = self._eq_plan(op, pool, all_duelists, did)

@@ -140,7 +140,8 @@ const Drops = (() => {
     const sw = UI.switch(t("ui.drops.apply_all", { n: 39 }), { checked: S.all, onchange: (v) => { S.all = v; } });
     const bulk = el("div", { class: "card panel side-card" }, el("h3", {}, t("ui.drops.bulk_title")),
       UI.button(t("ui.drops.eq_categories"), { kind: "secondary", onclick: () => equalizeDialog("categories") }),
-      UI.button(t("ui.drops.eq_tec_pow"), { kind: "secondary", onclick: () => equalizeDialog("tec_pow") }), sw);
+      UI.button(t("ui.drops.eq_tec_pow"), { kind: "secondary", onclick: () => equalizeDialog("tec_pow") }),
+      UI.button(t("ui.drops.eq_weights"), { kind: "secondary", id: "drops-eq-weights", onclick: () => equalizeDialog("weights") }), sw);
     refs.side.replaceChildren(reverse, missing, bulk);
     drawReverse();
   }
@@ -175,13 +176,21 @@ const Drops = (() => {
   async function equalizeDialog(op) {
     const info = await Pool.api().drops_equalize_info(op, S.pool, S.all, S.did);
     const all = UI.checkbox(t("ui.drops.apply_all", { n: 39 }), { checked: S.all });
-    const body = el("div", { class: "stack" }, el("div", {}, info.desc), all);
-    const ok = await UI.modal({ title: t(op === "categories" ? "ui.drops.eq_categories_q" : "ui.drops.eq_tec_pow_q"), closeLabel: t("ui.common.close"), body,
+    const kids = [el("div", {}, info.desc)];
+    if (op === "weights" && info.preview) {
+      const v = info.preview;
+      kids.push(el("div", { class: "muted", id: "drops-eq-preview" }, !v.n ? t("ui.drops.eq_weights_empty") : v.remainder
+        ? t("ui.drops.eq_weights_preview", { pool: S.pool, n: v.n, base: v.base, rem: v.remainder }) : t("ui.drops.eq_weights_preview_even", { pool: S.pool, n: v.n, base: v.base })));
+    }
+    kids.push(all);
+    const body = el("div", { class: "stack" }, kids);
+    const titleKey = { categories: "ui.drops.eq_categories_q", tec_pow: "ui.drops.eq_tec_pow_q", weights: "ui.drops.eq_weights_q" }[op];
+    const ok = await UI.modal({ title: t(titleKey), closeLabel: t("ui.common.close"), body,
       buttons: [{ label: t("ui.common.cancel"), kind: "secondary", value: false }, { label: t("ui.drops.eq_run"), kind: "primary", value: true }] });
     if (ok !== true) return;
     const r = await Pool.api().drops_equalize(op, S.pool, all.input.checked, S.did);
     if (!r.ok) { UI.toast("error", r.error); return; }
-    UI.toast("success", t("ui.drops.toast_equalized", { touched: r.touched }));
+    UI.toast("success", t(op === "weights" ? "ui.drops.toast_weights" : "ui.drops.toast_equalized", { touched: r.touched }));
     S.undo = r.can_undo; S.ov = await Pool.api().drops_overview(); await loadTable(); drawSide();
   }
 

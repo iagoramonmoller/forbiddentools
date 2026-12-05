@@ -1205,5 +1205,11 @@
   "ui.prefs.gen_image": "Grabar la ROM (.bin y .cue)",
   "ui.prefs.gen_iso": "Grabar la copia .iso",
   "ui.prefs.gen_changelog": "Grabar el changelog (.md)",
-  "ui.prefs.gen_project": "Guardar el proyecto (.fmproj) al generar"
+  "ui.prefs.gen_project": "Guardar el proyecto (.fmproj) al generar",
+  "ui.drops.eq_weights": "Igualar pesos",
+  "ui.drops.eq_weights_q": "¿Igualar pesos?",
+  "ui.drops.eq_weights_preview": "Oponente seleccionado, pool {pool}: {n} carta(s). Cada una queda con {base}; las {rem} de menor número reciben +1 para que la suma sea exactamente 2048.",
+  "ui.drops.eq_weights_preview_even": "Oponente seleccionado, pool {pool}: {n} carta(s), {base} de peso cada una (suma 2048).",
+  "ui.drops.eq_weights_empty": "El pool seleccionado de este oponente está vacío: no hay nada que igualar.",
+  "ui.drops.toast_weights": "Pesos igualados en {touched} oponente(s). Usa «Deshacer» para volver."
 }
