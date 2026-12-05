@@ -397,7 +397,6 @@
   "changelog.render_pre_changelog_3": "- Lists only what differs from the original game; anything identical is not shown.\n\n",
   "changelog.write_changelog": "Full list of ROM changes. 'vs_original' compares against the original game SLUS-01411 (null if it was not loaded); 'vs_loaded_base' against the loaded ISO/MOD.",
   "ui.app.title": "Forbidden Tools",
-  "ui.app.tagline": "Yu-Gi-Oh! Forbidden Memories",
   "ui.nav.modules": "MODULES",
   "ui.nav.system": "SYSTEM",
   "ui.nav.locked": "Load the Vanilla ISO to unlock this module",
@@ -429,7 +428,6 @@
   "ui.status.loaded": "Original ISO loaded",
   "ui.status.pending": "Original ISO pending",
   "ui.lang.label": "Language",
-  "ui.theme.label": "Theme",
   "ui.theme.light": "Light",
   "ui.theme.dark": "Dark",
   "ui.topbar.unsaved": "Unsaved changes",
@@ -904,7 +902,6 @@
   "ui.title.write_wa": "Also write to WA_MRG",
   "ui.title.write_wa_bg": "Scene that uses this copy is unidentified",
   "ui.title.changed": "Changed",
-  "ui.title.preview_title": "Title",
   "ui.title.preview_menu": "Dimmed menu",
   "ui.title.preview_mask": "Lost pixels",
   "ui.title.preview_tiling": "Tiling without gradient",
@@ -915,7 +912,6 @@
   "ui.title.bg_ready": "Background ready: {colours} colours. It will be written to SU.MRG when building.",
   "ui.title.no_warnings": "No warnings: all opaque content fits in the logo strips.",
   "ui.title.error": "The image could not be used: {error}",
-  "ui.title.dialog_title": "Title screen image",
   "ui.preview.categories": "Categories",
   "ui.preview.cat_cards": "Cards",
   "ui.preview.cat_fusions": "Fusions",
@@ -987,7 +983,6 @@
   "ui.preview.sim_warning": "Warning",
   "ui.preview.sim_nothing": "The build would not change any byte.",
   "ui.preview.sim_footer": "Nothing was written to disk.",
-  "ui.preview.sim_fail": "The simulation failed: {error}",
   "ui.log.all": "All",
   "ui.log.info": "Information",
   "ui.log.warn": "Warnings",
@@ -1041,5 +1036,6 @@
   "ui.prefs.reset_done": "Preferences reset",
   "ui.prefs.open_error": "The folder could not be opened: {error}",
   "ui.files.log": "Log file (*.log)",
-  "ui.files.markdown": "Markdown (*.md)"
+  "ui.files.markdown": "Markdown (*.md)",
+  "ui.preview.truncated": "Showing {shown} of {total} rows. The .md file has everything."
 }

@@ -10,20 +10,11 @@
 </head>
 <body>
   <aside class="sidebar" id="sidebar">
-    <div class="brand">
-      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="8" fill="#694a2f"/>
-        <path d="M16 5l9 5v12l-9 5-9-5V10z" fill="none" stroke="#f3e9dc" stroke-width="1.8" stroke-linejoin="round"/>
-        <path d="M16 11l4 2.3v5.4L16 21l-4-2.3v-5.4z" fill="#942d34"/>
-      </svg>
-      <div><div class="brand-name" data-i18n="ui.app.title"></div><div class="brand-tag" data-i18n="ui.app.tagline"></div></div>
-    </div>
+    <div class="brand"><img class="brand-logo" id="brand-logo" src="img/logo.svg" alt=""></div>
     <nav class="nav" id="nav"></nav>
     <div class="side-foot">
       <div class="foot-label" data-i18n="ui.lang.label"></div>
-      <div class="seg" id="lang-seg" role="group"></div>
-      <div class="foot-label" data-i18n="ui.theme.label"></div>
-      <div class="seg" id="theme-seg" role="group"></div>
+      <div class="seg lang-seg" id="lang-seg" role="group"></div>
     </div>
   </aside>
   <main class="workspace">
@@ -41,6 +32,7 @@
   <script src="js/fusions.js"></script>
   <script src="js/pools.js"></script>
   <script src="js/drops.js"></script>
+  <script src="js/config.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

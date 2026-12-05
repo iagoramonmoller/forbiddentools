@@ -397,7 +397,6 @@
   "changelog.render_pre_changelog_3": "- Lista somente o que é diferente do jogo original; o que é idêntico não aparece.\n\n",
   "changelog.write_changelog": "Lista completa de alterações da ROM. 'vs_original' compara com o jogo original SLUS-01411 (null se não foi carregado); 'vs_loaded_base' com a ISO/MOD carregada.",
   "ui.app.title": "Forbidden Tools",
-  "ui.app.tagline": "Yu-Gi-Oh! Forbidden Memories",
   "ui.nav.modules": "MÓDULOS",
   "ui.nav.system": "SISTEMA",
   "ui.nav.locked": "Carregue a ISO Vanilla para desbloquear este módulo",
@@ -429,7 +428,6 @@
   "ui.status.loaded": "ISO original carregada",
   "ui.status.pending": "ISO original pendente",
   "ui.lang.label": "Idioma",
-  "ui.theme.label": "Tema",
   "ui.theme.light": "Claro",
   "ui.theme.dark": "Escuro",
   "ui.topbar.unsaved": "Alterações não salvas",
@@ -904,7 +902,6 @@
   "ui.title.write_wa": "Gravar também no WA_MRG",
   "ui.title.write_wa_bg": "Cena que usa essa cópia não identificada",
   "ui.title.changed": "Alterado",
-  "ui.title.preview_title": "Título",
   "ui.title.preview_menu": "Menu escurecido",
   "ui.title.preview_mask": "Pixels perdidos",
   "ui.title.preview_tiling": "Repetição sem degradê",
@@ -915,7 +912,6 @@
   "ui.title.bg_ready": "Fundo pronto: {colours} cores. Será gravado no SU.MRG ao compilar.",
   "ui.title.no_warnings": "Sem avisos: todo o conteúdo opaco cabe nas tiras do logo.",
   "ui.title.error": "Não foi possível usar a imagem: {error}",
-  "ui.title.dialog_title": "Imagem da tela inicial",
   "ui.preview.categories": "Categorias",
   "ui.preview.cat_cards": "Cartas",
   "ui.preview.cat_fusions": "Fusões",
@@ -987,7 +983,6 @@
   "ui.preview.sim_warning": "Advertência",
   "ui.preview.sim_nothing": "A compilação não alteraria nenhum byte.",
   "ui.preview.sim_footer": "Nada foi gravado em disco.",
-  "ui.preview.sim_fail": "A simulação falhou: {error}",
   "ui.log.all": "Tudo",
   "ui.log.info": "Informações",
   "ui.log.warn": "Avisos",
@@ -1041,5 +1036,6 @@
   "ui.prefs.reset_done": "Preferências restauradas",
   "ui.prefs.open_error": "Não foi possível abrir a pasta: {error}",
   "ui.files.log": "Arquivo de log (*.log)",
-  "ui.files.markdown": "Markdown (*.md)"
+  "ui.files.markdown": "Markdown (*.md)",
+  "ui.preview.truncated": "Mostrando {shown} de {total} linhas. O arquivo .md traz tudo."
 }
