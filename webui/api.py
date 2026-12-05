@@ -15,6 +15,7 @@ from services import drops as drops_svc
 from services import fusions as fusions_svc
 from services import danger as danger_svc
 from services import engine as engine_svc
+from services import generation as gen_svc
 from services import i18n, logbook, opponents as opp_svc, prefs
 from services import preview as preview_svc
 from services import restore as restore_svc
@@ -38,6 +39,7 @@ class Api:
         self._restore_undo: Optional[Dict[str, Any]] = None
         self._drops_undo: Optional[Dict[str, Any]] = None
         self._busy = threading.Lock()
+        self._job: Optional[gen_svc.GenerationJob] = None
         p = prefs.load_prefs()
         self._language = p["language"]
         self._theme = p["theme"]
@@ -388,6 +390,55 @@ class Api:
         def cb(prog, text):
             self.emit("progress", {"op": "generate", "value": round(float(prog) * 100, 1), "text": str(text)})
         return self._flow.generate_rom(out_path, progress_cb=cb, extra=self._title.build_extra())
+
+    # ------------------------------------------------------------------ generación de la ROM (hilo + eventos «generate»)
+    def generate_prepare(self) -> Dict[str, Any]:
+        """Comprobaciones previas (base, pools, textos), errores que bloquean y nombre/carpeta sugeridos."""
+        return gen_svc.precheck(self._flow)
+
+    def choose_output_folder(self, start: str = "") -> Optional[str]:
+        if self._window is None:
+            return None
+        import webview
+        kw = {"directory": start} if start and os.path.isdir(start) else {}
+        picked = self._window.create_file_dialog(webview.FileDialog.FOLDER, **kw)
+        if not picked:
+            return None
+        return picked if isinstance(picked, str) else picked[0]
+
+    def generate_check_output(self, folder: str, name: str) -> Dict[str, Any]:
+        """Valida nombre y carpeta y lista los archivos que ya existen y se sobrescribirían."""
+        out = gen_svc.output_path(folder, name)
+        if out["ok"]:
+            out["exists"] = gen_svc.existing_files(out["path"])
+        return out
+
+    def generate_start(self, folder: str, name: str) -> Dict[str, Any]:
+        """Lanza la compilación en un hilo; el avance llega por ``emit("generate", {phase, ...})``."""
+        if self._job is not None and self._job.thread is not None and self._job.thread.is_alive():
+            return {"ok": False, "motivo": "busy"}
+        out = gen_svc.output_path(folder, name)
+        if not out["ok"]:
+            return out
+        self._job = gen_svc.GenerationJob(self._flow, out["path"], lambda ev: self.emit("generate", ev),
+                                          extra=self._title.build_extra(), log=self._log_line)
+        self._job.start()
+        return {"ok": True, "path": out["path"]}
+
+    def generate_decide(self, proceed: bool) -> bool:
+        """Respuesta del diálogo de advertencias: continuar (True) o volver (False)."""
+        if self._job is None:
+            return False
+        self._job.decide(bool(proceed))
+        return True
+
+    def open_path(self, path: str) -> Dict[str, Any]:
+        """Abre una carpeta o archivo (resultado de la generación) con el programa del sistema."""
+        try:
+            self._open_path(path)
+        except OSError as exc:
+            return {"ok": False, "error": str(exc) or exc.__class__.__name__}
+        return {"ok": True, "error": ""}
 
     # ------------------------------------------------------------------ cambios (aviso de «no guardado» al instante)
     def _touch(self) -> None:
