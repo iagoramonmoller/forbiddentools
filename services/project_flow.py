@@ -43,6 +43,60 @@ def engine_from_options(session: SuiteSession) -> Dict[str, Any]:
     })
 
 
+# Categorías de importación seletiva (id, unidade natural). Só aparecem as que diferem da Vanilla (o .fmproj guarda só diferenças).
+CATEGORIES = ("cards", "fusions", "opponents", "drops", "starter", "art", "title", "title_background", "engine")
+UNITS = {"cards": "cards", "fusions": "fusions", "opponents": "duelists", "drops": "duelists", "starter": "pools",
+         "art": "cards", "title": "images", "title_background": "images", "engine": "settings"}
+
+
+def _engine_diff(proj: "P.Project") -> int:
+    e = proj.engine
+    return sum(1 for k, v in P.ENGINE_DEFAULT.items() if k != "mode" and k in e and e[k] != v)
+
+
+def describe(proj: "P.Project") -> List[Dict[str, Any]]:
+    """Categorias do projeto com diferenças e a contagem na unidade natural de cada uma (ver UNITS)."""
+    d = proj.data
+    fus = d.get("fusions", {})
+    counts = {
+        "cards": len(d.get("cards", {})),                                                   # cartas editadas
+        "fusions": len(fus.get("added", [])) + len(fus.get("removed", [])) + len(fus.get("changed", [])),
+        "opponents": len(d.get("deck_pools", {})),                                          # duelistas com baralho (pool Deck) alterado
+        "drops": len(d.get("drops", {})),                                                   # duelistas com drops alterados
+        "starter": len(d.get("starter", {})),                                               # pools do baralho inicial alterados
+        "art": len(d.get("art", {})),                                                       # cartas com arte própria
+        "title": 1 if d.get("title") else 0,
+        "title_background": 1 if d.get("title_background") else 0,
+        "engine": _engine_diff(proj),                                                       # ajustes do motor diferentes do padrão
+    }
+    return [{"id": c, "count": counts[c], "unit": UNITS[c]} for c in CATEGORIES if counts[c] > 0]
+
+
+def filter_project(proj: "P.Project", cats) -> "P.Project":
+    """Cópia do projeto que só carrega as categorias pedidas (o resto fica como a Vanilla; o motor volta ao padrão)."""
+    cats = set(cats)
+    d = dict(proj.data)
+    if "cards" not in cats:
+        d["cards"] = {}
+    if "fusions" not in cats:
+        d["fusions"] = {"added": [], "removed": [], "changed": []}
+    if "opponents" not in cats:
+        d["deck_pools"] = {}
+    if "drops" not in cats:
+        d["drops"] = {}
+    if "starter" not in cats:
+        d["starter"] = {}
+    if "art" not in cats:
+        d["art"] = {}
+    if "title" not in cats:
+        d["title"] = None
+    if "title_background" not in cats:
+        d["title_background"] = None
+    if "engine" not in cats:
+        d["engine"] = dict(P.ENGINE_DEFAULT)
+    return P.Project(data=d, assets=proj.assets, warnings=list(proj.warnings))
+
+
 class ProjectFlow:
     def __init__(self, session: Optional[SuiteSession] = None):
         self.session = session or SuiteSession()
@@ -171,35 +225,69 @@ class ProjectFlow:
                               deck_db=copy.deepcopy(s.deck_db), drop_db=copy.deepcopy(s.drop_db),
                               starter_deck_db=copy.deepcopy(s.starter_deck_db), graphics_db=copy.deepcopy(s.graphics_db),
                               field_spells_db=None, conflict_policy="keep")
-        self._pending = {"project": proj, "path": path}
-        return {"ok": True, "path": path, "name": proj.data.get("name", ""), "mod_version": proj.data.get("mod_version", ""),
+        self._pending = {"project": proj, "path": path, "selected": None}
+        return {"ok": True, "path": path, "categories": describe(proj), "name": proj.data.get("name", ""), "mod_version": proj.data.get("mod_version", ""),
                 "summary": proj.summary(), "base_mismatch": mismatch,
                 "old_version": bool(proj.data.get("fields")),
                 "conflicts": [{k: c[k] for k in ("section", "key", "expected", "actual")} for c in rep.conflicts],
                 "applied": sum(rep.applied.values()), "warnings": _clean_warnings(proj.warnings + rep.warnings)}
 
+    @staticmethod
+    def categories(proj: "P.Project") -> List[Dict[str, Any]]:
+        return describe(proj)
+
+    def categories_pending(self) -> List[Dict[str, Any]]:
+        return describe(self._pending["project"]) if self._pending else []
+
+    def open_select(self, selected) -> Dict[str, Any]:
+        """Escolhe as categorias a importar e recalcula os conflitos só dessa seleção (nada muda na sessão)."""
+        if self._pending is None:
+            return {"ok": False, "motivo": "no_pending"}
+        sel = [str(c) for c in (selected or [])]
+        if not sel:
+            return {"ok": False, "motivo": "nothing_selected"}
+        avail = {c["id"] for c in self.categories_pending()}
+        if any(c not in avail for c in sel):
+            return {"ok": False, "motivo": "bad_category"}
+        s = self.session
+        rep = P.apply_project(filter_project(self._pending["project"], sel), card_db=copy.deepcopy(s.card_db),
+                              fusion_db=copy.deepcopy(s.fusion_db), deck_db=copy.deepcopy(s.deck_db),
+                              drop_db=copy.deepcopy(s.drop_db), starter_deck_db=copy.deepcopy(s.starter_deck_db),
+                              graphics_db=copy.deepcopy(s.graphics_db), field_spells_db=None, conflict_policy="keep")
+        self._pending["selected"] = [c["id"] for c in self.categories_pending() if c["id"] in sel]
+        return {"ok": True, "selected": list(self._pending["selected"]), "applied": sum(rep.applied.values()),
+                "conflicts": [{k: c[k] for k in ("section", "key", "expected", "actual")} for c in rep.conflicts]}
+
     def open_apply(self, policy: str = "keep") -> Dict[str, Any]:
-        """Aplica el proyecto de la última vista previa. policy: keep (conservar la sesión) | overwrite (usar el proyecto)."""
+        """Aplica o projeto da última vista prévia (só as categorias escolhidas; sem escolha = todas, como antes).
+        policy: keep (conservar a sessão) | overwrite (usar o projeto)."""
         if self._pending is None:
             return {"ok": False, "motivo": "no_pending"}
         if policy not in ("keep", "overwrite"):
             return {"ok": False, "motivo": "bad_policy"}
-        proj, path = self._pending["project"], self._pending["path"]
+        full_proj, path = self._pending["project"], self._pending["path"]
+        chosen = self._pending.get("selected")
+        avail = [c["id"] for c in describe(full_proj)]
+        partial = bool(chosen) and set(chosen) != set(avail)
+        proj = filter_project(full_proj, chosen) if partial else full_proj
         s = self.session
         rep = P.apply_project(proj, card_db=s.card_db, fusion_db=s.fusion_db, deck_db=s.deck_db, drop_db=s.drop_db,
                               starter_deck_db=s.starter_deck_db, graphics_db=s.graphics_db, field_spells_db=None,
                               conflict_policy=policy)
-        e = rep.engine
         o = s.options
-        o.engine_mode, o.drop_multiplier = "suite", str(e["drop_multiplier"])
-        o.starchip_bonus, o.allow_8bit = str(e["starchip_bonus"]), bool(e["allow_8bit_drops"])
-        o.remove_engine, o.restore_atan_table = bool(e["remove_engine"]), bool(e["restore_atan_table"])
-        self.mod_name = str(proj.data.get("name", "") or "")
-        self.mod_version = str(proj.data.get("mod_version", "") or "")
-        self.project_path = path
+        if not partial or "engine" in chosen:
+            e = rep.engine
+            o.engine_mode, o.drop_multiplier = "suite", str(e["drop_multiplier"])
+            o.starchip_bonus, o.allow_8bit = str(e["starchip_bonus"]), bool(e["allow_8bit_drops"])
+            o.remove_engine, o.restore_atan_table = bool(e["remove_engine"]), bool(e["restore_atan_table"])
+        if not partial:
+            self.mod_name = str(proj.data.get("name", "") or "")
+            self.mod_version = str(proj.data.get("mod_version", "") or "")
+            self.project_path = path
         self._pending = None
-        self.mark_clean()
-        return {"ok": True, "path": path, "applied": dict(rep.applied), "conflicts": len(rep.conflicts),
+        if not partial:
+            self.mark_clean()
+        return {"ok": True, "path": path, "partial": partial, "applied": dict(rep.applied), "conflicts": len(rep.conflicts),
                 "warnings": _clean_warnings(proj.warnings + rep.warnings), "export_errors": list(rep.export_errors)}
 
     def discard_pending(self) -> None:
