@@ -3,12 +3,14 @@
    Depende de cards.js y pools.js (Pool, Restore, fmt, pad3, debounce, cardOptions). Textos solo con t() y claves literales. */
 
 const Drops = (() => {
-  const S = { did: 1, pool: "SA-POW", ov: null, data: null, sel: null, edit: null, all: false, rq: "", rev: null, undo: false };
+  const S = { did: 1, pool: "SA-POW", ov: null, data: null, sel: null, edit: null, all: false, rq: "", rev: null, undo: false,
+    union: null, cells: {}, aq: "", sort: { key: "id", dir: 1 } };
+  const ALL = "ALL";      /* pestaña «Todos»: tabla con los drops de los 3 pools */
   const refs = {};
 
   function headerActions() {
     refs.count = UI.tag(t("ui.drops.count", { n: 39 }), "accent");
-    return [refs.count, Restore.button("drops", () => [S.did], refreshAll, () => [S.pool])];
+    return [refs.count, Restore.button("drops", () => [S.did], refreshAll, () => (S.pool === ALL ? S.ov.pools : [S.pool]))];
   }
 
   function render() {
@@ -32,6 +34,7 @@ const Drops = (() => {
     await loadTable(); drawSide();
   }
   async function loadTable() {
+    if (S.pool === ALL) { S.cells = {}; S.union = await Pool.api().drops_union(S.did, S.aq); drawAll(); return; }
     S.data = await Pool.api().drops_table(S.did, S.pool, "");
     if (!S.data.rows.some(r => r.id === S.sel)) S.sel = S.data.rows.length ? S.data.rows[0].id : null;
     syncEdit(); drawMain();
@@ -48,16 +51,25 @@ const Drops = (() => {
   }
   const duelistName = () => (S.ov.duelists.find(d => d.id === S.did) || { name: "" }).name;
 
+  function duelistSelect() {
+    return UI.field("", { type: "select", id: "drops-duelist", options: S.ov.duelists.map(d => [String(d.id), d.name]), value: String(S.did),
+      oninput: async (e) => { S.did = Number(e.target.value); S.sel = null; await loadTable(); } });
+  }
+  function poolTabs() {
+    return el("div", { class: "tabs tabs-row", role: "tablist" }, S.ov.pools.map(p => el("button", { class: "tab", type: "button", role: "tab", "data-pool": p, "aria-selected": String(S.pool === p),
+      onclick: async () => { S.pool = p; S.sel = null; await loadTable(); } }, p)),
+      el("button", { class: "tab", type: "button", role: "tab", id: "drops-tab-all", "data-pool": ALL, "aria-selected": String(S.pool === ALL),
+        onclick: async () => { S.pool = ALL; await loadTable(); } }, t("ui.drops.tab_all")));
+  }
+
   /* ---------------------------------------------------------------- panel principal */
   function drawMain() {
     const keep = refs.body ? refs.body.scrollTop : 0;
     const kids = [];
     if (!S.data.ok) kids.push(UI.banner("error", t("ui.pool.sum_banner", { sum: S.data.sum, target: S.data.target }), { id: "drops-banner" }));
-    const sel = UI.field("", { type: "select", id: "drops-duelist", options: S.ov.duelists.map(d => [String(d.id), d.name]), value: String(S.did),
-      oninput: async (e) => { S.did = Number(e.target.value); S.sel = null; await loadTable(); } });
+    const sel = duelistSelect();
     kids.push(el("div", { class: "panel-head" }, el("h2", { class: "big" }, duelistName()), el("div", { class: "head-right" }, sel, Pool.sumTag(S.data))));
-    kids.push(el("div", { class: "tabs tabs-row", role: "tablist" }, S.ov.pools.map(p => el("button", { class: "tab", type: "button", role: "tab", "data-pool": p, "aria-selected": String(S.pool === p),
-      onclick: async () => { S.pool = p; S.sel = null; await loadTable(); } }, p))));
+    kids.push(poolTabs());
     const p = pending();
     refs.save = UI.button(t("ui.drops.save"), { id: "drops-save", disabled: !p.valid, onclick: saveWeight });
     kids.push(el("div", { class: "toolbar wrap" },
@@ -75,6 +87,107 @@ const Drops = (() => {
     }
     refs.main.replaceChildren(...kids);
     if (refs.body) refs.body.scrollTop = keep;
+    syncSide();
+  }
+  /* «Igualar pesos» e «Auto-normalizar» trabalham sobre UM pool: ficam desligados na aba «Todos». */
+  function syncSide() { const b = document.getElementById("drops-eq-weights"); if (b) b.disabled = S.pool === ALL; }
+
+  /* ---------------------------------------------------------------- aba «Todos»: uma linha por carta, uma coluna por pool */
+  const cellKey = (pool, id) => pool + ":" + id;
+  const clampW = (txt) => { const v = txt.trim(); if (v === "") return 0; if (!/^\d+$/.test(v)) return null; return Math.min(2048, Number(v)); };
+  function cellValue(r, pool) { const k = cellKey(pool, r.id); return k in S.cells ? S.cells[k] : (r.weights[pool] ? String(r.weights[pool]) : ""); }
+  function dirtyCount() { return Object.keys(S.cells).length; }
+  function liveSums() {
+    const sums = Object.assign({}, S.union.sums);
+    for (const k of Object.keys(S.cells)) {
+      const [pool, id] = k.split(":");
+      const row = S.union.rows.find(r => r.id === Number(id));
+      const nw = clampW(S.cells[k]);
+      if (row && nw != null) sums[pool] += nw - row.weights[pool];
+    }
+    return sums;
+  }
+  function setCell(r, pool, text, inp) {
+    const k = cellKey(pool, r.id);
+    const orig = r.weights[pool] ? String(r.weights[pool]) : "";
+    const same = text.trim() === orig || (text.trim() === "0" && orig === "");
+    if (same) delete S.cells[k]; else S.cells[k] = text;
+    inp.classList.toggle("dirty", !same);
+    inp.setAttribute("aria-invalid", clampW(text) == null ? "true" : "false");
+    refreshAllBar();
+  }
+  function sortedRows() {
+    const { key, dir } = S.sort;
+    const rows = S.union.rows.slice();
+    rows.sort((a, b) => {
+      let c;
+      if (key === "name") c = a.name.localeCompare(b.name);
+      else if (key === "id") c = a.id - b.id;
+      else c = a.weights[key] - b.weights[key];
+      return (c || a.id - b.id) * dir;
+    });
+    return rows;
+  }
+  function refreshAllBar() {
+    const n = dirtyCount(), sums = liveSums();
+    const invalid = Object.values(S.cells).some(v => clampW(v) == null);
+    if (refs.allSave) refs.allSave.disabled = n === 0 || invalid;
+    if (refs.allDiscard) refs.allDiscard.disabled = n === 0;
+    if (refs.allPending) refs.allPending.textContent = n ? t("ui.drops.all_pending", { n }) : "";
+    for (const p of S.union.pools) {
+      const c = refs.foot && refs.foot[p]; if (!c) continue;
+      c.replaceChildren(Pool.sumTag({ ok: sums[p] === S.union.target, sum: sums[p], target: S.union.target }));
+    }
+  }
+  function drawAll() {
+    const keep = refs.body ? refs.body.scrollTop : 0;
+    const u = S.union, kids = [];
+    const allOk = Object.values(liveSums()).every(v => v === u.target);
+    if (!u.all_ok) kids.push(UI.banner("error", t("ui.drops.all_banner"), { id: "drops-banner" }));
+    kids.push(el("div", { class: "panel-head" }, el("h2", { class: "big" }, duelistName()), el("div", { class: "head-right" }, duelistSelect(), UI.tag(t("ui.drops.all_count", { n: u.rows.length }), "accent"))));
+    kids.push(poolTabs());
+    const search = UI.field("", { type: "search", id: "drops-aq", placeholder: t("ui.drops.all_search"), value: S.aq,
+      oninput: debounce(async (e) => { S.aq = e.target.value; S.cells = {}; S.union = await Pool.api().drops_union(S.did, S.aq); drawAll(); const f = document.getElementById("drops-aq"); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }, 180) });
+    refs.allSave = UI.button(t("ui.drops.all_save"), { id: "drops-all-save", disabled: true, onclick: saveCells });
+    refs.allDiscard = UI.button(t("ui.drops.all_discard"), { id: "drops-all-discard", kind: "secondary", disabled: true, onclick: () => { S.cells = {}; drawAll(); } });
+    refs.allPending = el("span", { class: "muted", id: "drops-all-pending" });
+    kids.push(el("div", { class: "toolbar wrap" }, search, refs.allPending,
+      UI.button(t("ui.drops.undo"), { id: "drops-undo", kind: "secondary", disabled: !S.undo, onclick: undo }), refs.allDiscard, refs.allSave));
+    kids.push(el("div", { class: "muted" }, t("ui.drops.all_hint")));
+    if (!u.rows.length) kids.push(el("div", { class: "panel-scroll" }, UI.empty(t("ui.drops.all_empty"), "")));
+    else {
+      const th = (key, label, cls) => el("th", { class: cls || "", "aria-sort": S.sort.key === key ? (S.sort.dir === 1 ? "ascending" : "descending") : "none" },
+        el("button", { class: "th-sort", type: "button", "data-sort": key, onclick: () => { S.sort = { key, dir: S.sort.key === key ? -S.sort.dir : (key === "name" || key === "id" ? 1 : -1) }; drawAll(); } },
+          label + (S.sort.key === key ? (S.sort.dir === 1 ? " ▲" : " ▼") : "")));
+      const body = el("tbody", {}, sortedRows().map(r => el("tr", { "data-id": r.id },
+        el("td", {}, "#" + pad3(r.id) + " " + r.name),
+        u.pools.map(p => {
+          const inp = el("input", { class: "input weight-input" + (cellKey(p, r.id) in S.cells ? " dirty" : ""), type: "text", inputmode: "numeric", "data-pool": p, "data-id": r.id,
+            value: cellValue(r, p), "aria-label": r.name + " — " + p });
+          inp.addEventListener("input", () => setCell(r, p, inp.value, inp));
+          inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !refs.allSave.disabled) saveCells(); });
+          return el("td", { class: "num" }, inp);
+        }))));
+      refs.foot = {};
+      const foot = el("tfoot", {}, el("tr", {}, el("th", {}, t("ui.drops.all_sum")), u.pools.map(p => { const c = el("td", { class: "num", "data-sum": p }); refs.foot[p] = c; return c; })));
+      refs.body = el("div", { class: "panel-scroll" }, el("table", { class: "table pool-table all-table" },
+        el("thead", {}, el("tr", {}, th("name", t("ui.drops.all_col_card")), u.pools.map(p => th(p, p, "num")))), body, foot));
+      kids.push(refs.body);
+    }
+    refs.main.replaceChildren(...kids);
+    if (refs.body) refs.body.scrollTop = keep;
+    refreshAllBar(); syncSide();
+  }
+  async function saveCells() {
+    const edits = Object.keys(S.cells).map(k => { const [pool, id] = k.split(":"); return { pool, id: Number(id), weight: S.cells[k] }; });
+    if (!edits.length) return;
+    const r = await Pool.api().drops_save_cells(S.did, edits);
+    if (!r.ok) { UI.toast("error", r.error || t("ui.pool.toast_failed")); return; }
+    const sums = r.table.pools.map(p => p + " " + r.table.sums[p]).join(" · ");
+    UI.toast(r.table.all_ok ? "success" : "info", t(r.table.all_ok ? "ui.drops.toast_cells" : "ui.drops.toast_cells_bad", { n: r.changed, sums }));
+    S.cells = {}; S.undo = r.can_undo;
+    S.union = S.aq ? await Pool.api().drops_union(S.did, S.aq) : r.table;
+    drawAll();
   }
 
   async function saveWeight() {
@@ -174,6 +287,7 @@ const Drops = (() => {
   }
 
   async function equalizeDialog(op) {
+    if (S.pool === ALL && op === "weights") return;
     const info = await Pool.api().drops_equalize_info(op, S.pool, S.all, S.did);
     const all = UI.checkbox(t("ui.drops.apply_all", { n: 39 }), { checked: S.all });
     const kids = [el("div", {}, info.desc)];

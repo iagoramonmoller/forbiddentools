@@ -1224,5 +1224,20 @@
   "ui.dialog.import.unit_pools": "pool(s)",
   "ui.dialog.import.unit_settings": "ajuste(s)",
   "ui.dialog.import.unit_images": "imagem",
-  "ui.toast.project_imported": "Importado de {name}: {n} categoria(s)"
+  "ui.toast.project_imported": "Importado de {name}: {n} categoria(s)",
+  "drops.cell_invalid": "Célula de drop inválida (pool ou carta fora do intervalo).",
+  "drops.save_cells": "Drops de {name} atualizados pela tabela: {n} célula(s) alterada(s).",
+  "ui.drops.tab_all": "Todos",
+  "ui.drops.all_search": "Buscar carta na tabela…",
+  "ui.drops.all_hint": "Uma linha por carta. Peso vazio ou 0 tira a carta do pool; o nº é o peso de 0 a 2048.",
+  "ui.drops.all_col_card": "Carta",
+  "ui.drops.all_sum": "Soma",
+  "ui.drops.all_pending": "{n} alteração(ões) pendente(s)",
+  "ui.drops.all_save": "Salvar alterações",
+  "ui.drops.all_discard": "Descartar",
+  "ui.drops.all_count": "{n} carta(s) nos drops",
+  "ui.drops.all_empty": "Nenhuma carta com drop para este filtro.",
+  "ui.drops.toast_cells": "Tabela salva: {n} célula(s) alterada(s). Somas: {sums}. A alteração está só na memória: entra na ISO ao gerar a ROM.",
+  "ui.drops.toast_cells_bad": "Tabela salva: {n} célula(s) alterada(s). Somas: {sums}. Há pool(s) fora de 2048: normalize antes de gerar a ROM.",
+  "ui.drops.all_banner": "Algum pool deste duelista não soma 2048: ajuste os pesos ou normalize antes de gerar a ROM."
 }

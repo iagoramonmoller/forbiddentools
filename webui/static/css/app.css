@@ -236,6 +236,16 @@ ul.plain.small { font-size: 12px; }
 .pool-table tbody tr { cursor: default; }
 .pool-table tbody tr.selected td { background: var(--selected); color: var(--tag-text); font-weight: 600; }
 .pool-table .weight-input { width: 78px; min-width: 0; height: 28px; padding: 0 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.all-table td, .all-table th { padding: 0 8px; }
+.all-table td:first-child { width: 100%; min-width: 150px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.all-table td.num, .all-table th.num { width: 1%; }
+.all-table tfoot .tag { font-size: 11px; padding: 3px 8px; }
+.all-table .weight-input { width: 68px; }
+.all-table .weight-input.dirty { border-color: var(--warn-border); background: var(--warn-bg); }
+.all-table .weight-input[aria-invalid="true"] { border-color: var(--error); }
+.all-table tfoot th, .all-table tfoot td { position: sticky; bottom: 0; background: var(--card, var(--soft)); border-top: 1px solid var(--warn-border, currentColor); font-weight: 600; }
+.th-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; font-weight: 600; cursor: pointer; }
+.th-sort:hover { text-decoration: underline; }
 .duelist-list { display: grid; align-content: start; gap: 2px; }
 .d-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px 10px; font-size: 13px; font-weight: 500; }
 .d-item:hover { background: var(--soft); }

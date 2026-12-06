@@ -1224,5 +1224,20 @@
   "ui.dialog.import.unit_pools": "pool(s)",
   "ui.dialog.import.unit_settings": "setting(s)",
   "ui.dialog.import.unit_images": "image",
-  "ui.toast.project_imported": "Imported from {name}: {n} categor(ies)"
+  "ui.toast.project_imported": "Imported from {name}: {n} categor(ies)",
+  "drops.cell_invalid": "Invalid drop cell (pool or card out of range).",
+  "drops.save_cells": "Drops of {name} updated from the table: {n} cell(s) changed.",
+  "ui.drops.tab_all": "All",
+  "ui.drops.all_search": "Search card in the table…",
+  "ui.drops.all_hint": "One row per card. An empty weight or 0 removes the card from that pool; the number is the weight from 0 to 2048.",
+  "ui.drops.all_col_card": "Card",
+  "ui.drops.all_sum": "Sum",
+  "ui.drops.all_pending": "{n} pending change(s)",
+  "ui.drops.all_save": "Save changes",
+  "ui.drops.all_discard": "Discard",
+  "ui.drops.all_count": "{n} card(s) in the drops",
+  "ui.drops.all_empty": "No cards with a drop for this filter.",
+  "ui.drops.toast_cells": "Table saved: {n} cell(s) changed. Sums: {sums}. The change is in memory only: it reaches the ISO when you build the ROM.",
+  "ui.drops.toast_cells_bad": "Table saved: {n} cell(s) changed. Sums: {sums}. Some pool(s) are not 2048: normalize before building the ROM.",
+  "ui.drops.all_banner": "A pool of this duelist does not sum to 2048: adjust the weights or normalize before building the ROM."
 }

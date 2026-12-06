@@ -705,6 +705,25 @@ class Api:
         return {"ok": True, "error": "", "summary": drops_svc.save_summary(s.drop_db, int(did), pool, int(cid)),
                 "table": drops_svc.table_rows(s.drop_db, s.card_db, int(did), pool), "can_undo": True}
 
+    def drops_union(self, did: int, query: str = "") -> Optional[Dict[str, Any]]:
+        """Tabla con TODOS los drops del duelista (unión de los 3 pools), una fila por carta."""
+        s = self._session
+        return drops_svc.union_table(s.drop_db, s.card_db, int(did), query or "")
+
+    def drops_save_cells(self, did: int, edits: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Guarda varias celdas de la tabla unificada de una vez (un solo «Desfazer»). Todo o nada."""
+        s = self._session
+        snap = self._drops_snap(did)
+        res = drops_svc.save_cells(s.drop_db, int(did), edits or [])
+        if res.error or not res.ok:
+            return {"ok": False, "error": res.error.text if res.error else "", "table": None, "can_undo": self._drops_undo is not None}
+        if res.count:
+            self._drops_undo = snap
+            self._log_line(res.message)
+            self._touch()
+        return {"ok": True, "error": "", "changed": res.count, "table": drops_svc.union_table(s.drop_db, s.card_db, int(did)),
+                "can_undo": self._drops_undo is not None}
+
     def drops_normalize(self, did: int, pool: str) -> Dict[str, Any]:
         s = self._session
         snap = self._drops_snap(did)

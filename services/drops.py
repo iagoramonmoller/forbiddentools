@@ -475,3 +475,55 @@ def reverse_hits(drop_db, query: str, limit: int = 50) -> dict:
     rows = [{"duelist_id": h["duelist_id"], "name": h["duelist_name"], "pool": h["pool_name"], "weight": h["weight"],
              "card_id": h["card_id"], "card_name": h["card_name"]} for h in hits[:limit]]
     return {"total": len(hits), "rows": rows}
+
+
+# ----------------------------------------------------------------------
+# Tabla unificada: todos los drops del duelista (unión de los 3 pools), una fila por carta
+# ----------------------------------------------------------------------
+def union_table(drop_db, card_db, duelist_id: int, query: str = "") -> Optional[dict]:
+    """Una fila por carta con peso > 0 en ALGÚN pool: {id, name, type_id, weights:{pool: peso}} (0 = no está en el pool).
+    Incluye la suma de cada pool y si cierra en 2048. None si no hay duelista."""
+    d = drop_db.get_duelist(duelist_id)
+    if d is None:
+        return None
+    q = query.strip().lower()
+    rows = []
+    for cid in range(1, 723):
+        weights = {p: d.get_card_weight(p, cid) for p in POOL_NAMES}
+        if not any(weights.values()):
+            continue
+        card = card_db.get(cid)
+        name = card.name if card else CARD_NAMES.get(cid, f"Card #{cid}")
+        if q and q not in name.lower() and q not in str(cid):
+            continue
+        rows.append({"id": cid, "name": name, "type_id": card.type_id if card else 0, "weights": weights})
+    sums = {p: d.get_pool_sum(p) for p in POOL_NAMES}
+    return {"pools": list(POOL_NAMES), "rows": rows, "sums": sums, "target": POOL_TARGET_SUM,
+            "ok": {p: sums[p] == POOL_TARGET_SUM for p in POOL_NAMES}, "all_ok": all(v == POOL_TARGET_SUM for v in sums.values())}
+
+
+def save_cells(drop_db, duelist_id: int, edits: Sequence[dict]) -> DropEdit:
+    """Aplica varias celdas {pool, id, weight} de una vez (todo o nada). Peso vacío o 0 = sale del pool.
+    Mismo recorte 0..2048 y misma validación de enteros que save_weight."""
+    duelist = drop_db.get_duelist(duelist_id)
+    if not duelist:
+        return DropEdit(False)
+    parsed = []
+    for e in edits:
+        pool, cid = e.get("pool"), int(e.get("id", 0))
+        if pool not in POOL_NAMES or not 1 <= cid <= 722:
+            return DropEdit(False, Issue("drops.cell_invalid", {}))
+        text = str(e.get("weight", "")).strip()
+        if text == "":
+            text = "0"
+        try:
+            w = max(0, min(POOL_TARGET_SUM, int(text)))
+        except ValueError:
+            return DropEdit(False, Issue("drops.weight_not_integer", {"max": POOL_TARGET_SUM}))
+        parsed.append((pool, cid, w))
+    changed = 0
+    for pool, cid, w in parsed:
+        if duelist.get_card_weight(pool, cid) != w:
+            duelist.set_card_weight(pool, cid, w)
+            changed += 1
+    return DropEdit(True, None, msg("drops.save_cells", name=duelist.name, n=changed), count=changed, duelist_name=duelist.name)
