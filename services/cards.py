@@ -383,7 +383,7 @@ def card_view(card_db, graphics_db, cid: int, values: Optional[dict] = None, wit
     art = None
     custom = False
     if graphics_db is not None:
-        custom = cid in getattr(graphics_db, "_custom_artworks", {})
+        custom = cid in getattr(graphics_db, "_custom_artworks", {}) or cid in getattr(graphics_db, "_raw_art", {})
         if with_art:
             img = graphics_db.get_card_art(cid)
             if img is not None:

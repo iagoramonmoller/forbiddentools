@@ -86,6 +86,8 @@ def take_snapshot(
                 snap["art"][cid] = hashlib.sha1(img.tobytes()).hexdigest()[:10]
             except Exception:
                 snap["art"][cid] = "?"
+        for cid, parts in getattr(graphics_db, "_raw_art", {}).items():      # arte fiel (setores crus)
+            snap["art"][cid] = hashlib.sha1(parts.get("mini", b"") + b"|" + parts.get("large", b"")).hexdigest()[:10]
 
     return snap
 
