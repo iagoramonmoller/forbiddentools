@@ -98,6 +98,7 @@ function renderScreen() {
     preview: PreviewScreen, preferences: Prefs, log: LogScreen, danger: Danger };
   screen.classList.toggle("has-panels", PANEL_SCREENS.includes(m.id));
   screen.classList.toggle("wide", WIDE.includes(m.id));
+  screen.classList.toggle("proj", m.id === "project");
   const mod = screens[m.id];
   const actions = mod && mod.headerActions ? mod.headerActions() : [];
   const kids = [el("div", { class: "screen-head" }, el("div", {}, el("h1", {}, t(m.label)), el("p", { class: "subtitle" }, t(m.sub))),

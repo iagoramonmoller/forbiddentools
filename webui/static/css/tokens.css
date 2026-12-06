@@ -45,6 +45,14 @@
   --control-h: 34px;
   --shadow-dialog: 0 18px 48px rgba(20, 12, 6, .38);
   --shadow-toast: 0 8px 24px rgba(20, 12, 6, .28);
+  /* Ritmo vertical da tela Projeto (Figma 01A/01B, em px): padding da tela, gap entre cards, gap título→subtítulo, título do card→conteúdo, rótulo→campo, gap das colunas */
+  --space-screen-y: 22px;
+  --space-screen-x: 28px;
+  --space-card-gap: 18px;
+  --space-head-gap: 3px;
+  --space-card-title-gap: 13px;
+  --space-label-gap: 5px;
+  --space-col-gap: 14px;
   --font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
 }
 

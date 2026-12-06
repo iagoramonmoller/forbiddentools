@@ -336,6 +336,6 @@ Project.render = function () {
     el("div", { class: "card-text" }, el("div", { class: "card-title" }, t("ui.project.generate.title")),
       el("div", { class: "card-desc" }, loaded ? t("ui.project.generate.hint_ready") : t("ui.project.generate.hint_disabled"))),
     loaded ? genB : UI.tooltip(genB, t("ui.project.generate.hint_disabled")));
-  out.push(isoCard, modCard, filesCard, toolsCard, strip);
+  out.push(isoCard, modCard, el("div", { class: "proj-split" }, filesCard, toolsCard), strip);
   return out;
 };
