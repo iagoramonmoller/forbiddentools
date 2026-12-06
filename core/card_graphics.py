@@ -68,6 +68,15 @@ def decode_large_block(block: bytes) -> "Image.Image":
     return img
 
 
+def decode_large_block_rgba(block: bytes) -> "Image.Image":
+    """Como decode_large_block, mas com alfa: a entrada de CLUT 0x0000 é transparente no PS1 (o preto opaco é 0x8000)."""
+    pal = struct.unpack_from('<256H', block, LARGE_PIXELS)
+    rgba = [bgr555_to_rgb(v) + (0 if v == 0 else 255,) for v in pal]
+    img = Image.new('RGBA', (LARGE_WIDTH, LARGE_HEIGHT))
+    img.putdata([rgba[i] for i in block[:LARGE_PIXELS]])
+    return img
+
+
 def decode_mini_block(sector: bytes) -> "Image.Image":
     """Decodifica o setor da miniatura (40x32, CLUT de 64 cores) em RGB."""
     pal = struct.unpack_from('<64H', sector, MINI_PIXELS)
@@ -146,6 +155,21 @@ class CardGraphicsDatabase:
         if extracted is not None:
             self._cached_images[card_id] = extracted
         return extracted
+
+    def get_card_art_rgba(self, card_id: int) -> Optional["Image.Image"]:
+        """Arte grande 102x96 da carta na sessão, em RGBA e tamanho nativo: a própria (RGB importada ou crua) ou a original
+        do WA_MRG, com a CLUT 0x0000 como alfa 0. É o que 'Exportar como PNG' grava."""
+        if not HAS_PIL or not (1 <= card_id <= 722):
+            return None
+        if card_id in self._custom_artworks:
+            return self._custom_artworks[card_id].convert('RGBA')
+        raw = self._raw_art.get(card_id, {}).get("large")
+        if raw is not None:
+            return decode_large_block_rgba(raw)
+        if not self.has_data():
+            return None
+        off = _large_offset(card_id)
+        return decode_large_block_rgba(self._wa_bytes[off:off + LARGE_SECTOR_BYTES])
 
     def set_custom_art(self, card_id: int, image: "Image.Image"):
         """Stores a custom artwork image for a card."""

@@ -420,17 +420,20 @@ def clear_art(graphics_db, cid: int) -> None:
 def default_png_name(card_db, cid: int) -> str:
     import re
     c = card_db.get(cid)
-    return f"Card_{cid:03d}_{re.sub(r'[^A-Za-z0-9_.-]+', '_', c.name if c else '')}.png"
+    name = re.sub(r'[^A-Za-z0-9_.-]+', '_', c.name if c else '').strip('_')
+    return f"{cid:03d}_{name}.png" if name else f"{cid:03d}.png"
 
 
 def export_png(card_db, graphics_db, cid: int, out_path: str) -> dict:
-    """Exporta la carta guardada como PNG de 500×730. status: ok | missing | failed."""
-    from core.card_renderer import export_card_to_png
-    c = card_db.get(cid)
-    if not c:
+    """Exporta SOLO la ilustración interna de la carta (la imagen grande de 102×96 que va dentro del marco), a tamaño nativo y con la
+    transparencia de la CLUT como alfa. Usa la de la sesión (propia, si la tiene) o la original del disco. status: ok | missing | failed."""
+    if not card_db.get(cid):
         return {"status": "missing"}
     try:
-        ok = export_card_to_png(c, out_path, graphics_db=graphics_db)
+        img = graphics_db.get_card_art_rgba(cid) if graphics_db is not None else None
+        if img is None:
+            return {"status": "failed", "error": "no art"}
+        img.save(out_path, "PNG")
     except Exception as exc:  # noqa: BLE001
         return {"status": "failed", "error": str(exc)}
-    return {"status": "ok" if ok else "failed", "path": out_path}
+    return {"status": "ok", "path": out_path}

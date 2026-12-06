@@ -281,7 +281,7 @@ const Cards = (() => {
       el("div", { class: "panel-head", style: "margin-bottom:2px" }, el("h2", {}, t("ui.cards.preview_title"))), refs.sub, refs.stage,
       el("div", { class: "preview-actions" },
         el("div", { class: "row-2" }, UI.button(t("ui.cards.art_load"), { kind: "secondary", onclick: loadArt }), clear),
-        UI.button(t("ui.cards.export_png"), { kind: "secondary", onclick: exportPng })));
+        UI.button(t("ui.cards.export_png"), { kind: "secondary", id: "card-export-png", title: t("ui.cards.export_png_help"), onclick: exportPng })));
     paintCard(v);
   }
 
