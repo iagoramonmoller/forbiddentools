@@ -570,3 +570,116 @@ def apply_align_deck(drop_db, duelist_id: int, all_duelists: bool, pools: Sequen
     touched = sum(1 for t in targets for p in pools if t.align_pool_to_deck(p))
     scope = msg("drops.equalize_plan_1") if all_duelists else targets[0].name
     return undo, touched, None, msg("drops.align_done", scope=scope, pools=", ".join(pools), touched=touched)
+
+
+# ----------------------------------------------------------------------
+# Pantalla «Ausentes» (webui): lista de cartas sin drop y asignación carta a carta (pool(s) de destino + peso)
+# ----------------------------------------------------------------------
+MISSING_DEFAULT_WEIGHT = 16
+
+
+def missing_list(drop_db, card_db, fusion_db, query: str = "", type_id: int = -1, buy: str = "all") -> dict:
+    """Cartas sin drop en ningún pool de ningún duelista: filas {id, name, type_id, atk, def, cost, buyable, fusion}.
+    Filtros: texto (nombre o ID), tipo (type_id, -1 = todos) y compra ('all' | 'yes' | 'no'). Devuelve también el total sin filtrar."""
+    missing = drop_db.cards_without_drop()
+    q = query.strip().lower()
+    results = set(fusion_db.fusions.values()) if fusion_db is not None and fusion_db.fusions else set()
+    rows = []
+    for cid in missing:
+        card = card_db.get(cid)
+        name = card.name if card else CARD_NAMES.get(cid, f"Card #{cid}")
+        if q and q not in name.lower() and q not in str(cid):
+            continue
+        if type_id >= 0 and (card.type_id if card else -2) != type_id:
+            continue
+        can_buy = buy_status(card_db, card) == "Sí"
+        if (buy == "yes" and not can_buy) or (buy == "no" and can_buy):
+            continue
+        rows.append({"id": cid, "name": name, "type_id": card.type_id if card else 0, "atk": card.atk if card else 0,
+                     "def": card.def_ if card else 0, "cost": card.star_cost if card else 0, "buyable": can_buy,
+                     "fusion": (cid in results) if results else None})
+    types = sorted({(card_db.get(c).type_id if card_db.get(c) else 0) for c in missing})
+    return {"rows": rows, "total": len(missing), "shown": len(rows), "types": types, "default_weight": MISSING_DEFAULT_WEIGHT}
+
+
+def parse_assignments(items) -> Tuple[Optional[Dict[str, Dict[int, int]]], Optional[Issue]]:
+    """[{id, pools:[...], weight}] -> {pool: {card: peso}}. Error si el peso no es entero 1..2048 o no hay nada que añadir."""
+    per_pool: Dict[str, Dict[int, int]] = {p: {} for p in POOL_NAMES}
+    for it in items or []:
+        pools = [p for p in POOL_NAMES if p in (it.get("pools") or [])]
+        if not pools:
+            continue
+        cid = int(it.get("id", 0))
+        w = parse_missing_weight(str(it.get("weight", "")))
+        if w is None:
+            return None, Issue("drops.missing_weight", {"max": POOL_TARGET_SUM})
+        if not 1 <= cid <= 722:
+            return None, Issue("drops.cell_invalid", {})
+        for p in pools:
+            per_pool[p][cid] = w
+    if not any(per_pool.values()):
+        return None, Issue("drops.missing_no_assign", {})
+    return per_pool, None
+
+
+def _simulate(duelist, per_pool):
+    import copy
+    clone = copy.deepcopy(duelist)
+    added = {p: clone.add_cards_scaled(p, dict(cards)) for p, cards in per_pool.items() if cards}
+    return clone, added
+
+
+def missing_plan(drop_db, duelist_id: int, all_duelists: bool, items) -> dict:
+    """Vista previa sin tocar nada: por pool, cartas elegidas y suma antes -> después del duelista seleccionado;
+    con «todos» cuenta además en cuántos pools la petición no cabe (se recorta)."""
+    per_pool, err = parse_assignments(items)
+    if err:
+        return {"ok": False, "error": err.text}
+    d = drop_db.get_duelist(duelist_id)
+    targets = list(drop_db.duelists) if all_duelists else ([d] if d else [])
+    if not targets:
+        return {"ok": False, "error": Issue("drops.no_opponent", {}).text}
+    pools = {}
+    for p, cards in per_pool.items():
+        if not cards:
+            continue
+        info = {"cards": len(cards)}
+        if d is not None:
+            clone, _ = _simulate(d, {p: cards})
+            info.update({"before": d.get_pool_sum(p), "after": clone.get_pool_sum(p), "added": len([c for c in cards if d.pools[p][c - 1] == 0])})
+        pools[p] = info
+    clipped = bad_before = 0
+    for t in targets:
+        for p, cards in per_pool.items():
+            if not cards:
+                continue
+            if t.get_pool_sum(p) != POOL_TARGET_SUM:
+                bad_before += 1
+            clone, added = _simulate(t, {p: cards})
+            want = len([c for c in cards if t.pools[p][c - 1] == 0])
+            if added[p] < want:
+                clipped += 1
+    return {"ok": True, "error": "", "targets": len(targets), "pools": pools, "clipped": clipped, "bad_before": bad_before,
+            "all_ok": all(v.get("after", POOL_TARGET_SUM) == POOL_TARGET_SUM for v in pools.values())}
+
+
+def apply_missing_assignments(drop_db, duelist_id: int, all_duelists: bool, items) -> Tuple[Optional[Dict], int, Optional[Issue], str]:
+    """Aplica la asignación carta a carta (cada carta a sus pools con su peso; el resto del pool se reduce en proporción para
+    cerrar en 2048). Devuelve (copia para deshacer, entradas añadidas, error o None, mensaje)."""
+    per_pool, err = parse_assignments(items)
+    if err:
+        return None, 0, err, ""
+    d = drop_db.get_duelist(duelist_id)
+    targets = list(drop_db.duelists) if all_duelists else ([d] if d else [])
+    if not targets:
+        return None, 0, Issue("drops.no_opponent", {}), ""
+    undo = snapshot_pools(targets)
+    added = 0
+    for t in targets:
+        for p, cards in per_pool.items():
+            if cards:
+                added += t.add_cards_scaled(p, dict(cards))
+    scope = msg("drops.equalize_plan_1") if all_duelists else targets[0].name
+    ncards = len({c for cards in per_pool.values() for c in cards})
+    pools = ", ".join(p for p in POOL_NAMES if per_pool[p])
+    return undo, added, None, msg("drops.missing_assign_done", cards=ncards, pools=pools, scope=scope, added=added)

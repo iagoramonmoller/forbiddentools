@@ -795,6 +795,26 @@ class Api:
         self._touch()
         return {"ok": True, "error": "", "touched": touched, "message": message, "can_undo": True}
 
+    def drops_missing_list(self, query: str = "", type_id: int = -1, buy: str = "all") -> Dict[str, Any]:
+        """Cartas sin drop (lista filtrable) para la pantalla «Ausentes»."""
+        s = self._session
+        return drops_svc.missing_list(s.drop_db, s.card_db, s.fusion_db, query or "", int(type_id), buy or "all")
+
+    def drops_missing_info(self, items: List[Dict[str, Any]], all_duelists: bool, did: int) -> Dict[str, Any]:
+        """Vista previa de la asignación carta a carta: por pool, cartas elegidas y suma antes -> después."""
+        return drops_svc.missing_plan(self._session.drop_db, int(did), bool(all_duelists), items or [])
+
+    def drops_missing_apply(self, items: List[Dict[str, Any]], all_duelists: bool, did: int) -> Dict[str, Any]:
+        """Aplica la asignación (cada carta a sus pools con su peso; un solo «Desfazer»)."""
+        undo, added, err, message = drops_svc.apply_missing_assignments(self._session.drop_db, int(did), bool(all_duelists), items or [])
+        if err:
+            return {"ok": False, "error": err.text, "can_undo": self._drops_undo is not None}
+        self._drops_undo = undo
+        self._log_line(message)
+        self._touch()
+        return {"ok": True, "error": "", "added": added, "message": message, "can_undo": True,
+                "missing": len(self._session.drop_db.cards_without_drop())}
+
     def drops_undo(self) -> Dict[str, Any]:
         if self._drops_undo is None:
             return {"ok": False, "can_undo": False}

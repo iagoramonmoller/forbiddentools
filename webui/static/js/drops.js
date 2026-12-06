@@ -4,8 +4,10 @@
 
 const Drops = (() => {
   const S = { did: 1, pool: "SA-POW", ov: null, data: null, sel: null, edit: null, all: false, rq: "", rev: null, undo: false,
-    union: null, cells: {}, aq: "", sort: { key: "id", dir: 1 } };
+    union: null, cells: {}, aq: "", sort: { key: "id", dir: 1 },
+    miss: { data: null, q: "", type: -1, buy: "all", sort: { key: "id", dir: 1 }, pick: {}, w: {}, info: null } };
   const ALL = "ALL";      /* pestaña «Todos»: tabla con los drops de los 3 pools */
+  const MISS = "MISSING"; /* pestaña «Ausentes»: cartas sin drop, asignadas una a una a sus pools */
   const refs = {};
 
   function headerActions() {
@@ -35,6 +37,7 @@ const Drops = (() => {
   }
   async function loadTable() {
     if (S.pool === ALL) { S.cells = {}; S.union = await Pool.api().drops_union(S.did, S.aq); drawAll(); return; }
+    if (S.pool === MISS) { await loadMissing(); return; }
     S.data = await Pool.api().drops_table(S.did, S.pool, "");
     if (!S.data.rows.some(r => r.id === S.sel)) S.sel = S.data.rows.length ? S.data.rows[0].id : null;
     syncEdit(); drawMain();
@@ -59,7 +62,9 @@ const Drops = (() => {
     return el("div", { class: "tabs tabs-row", role: "tablist" }, S.ov.pools.map(p => el("button", { class: "tab", type: "button", role: "tab", "data-pool": p, "aria-selected": String(S.pool === p),
       onclick: async () => { S.pool = p; S.sel = null; await loadTable(); } }, p)),
       el("button", { class: "tab", type: "button", role: "tab", id: "drops-tab-all", "data-pool": ALL, "aria-selected": String(S.pool === ALL),
-        onclick: async () => { S.pool = ALL; await loadTable(); } }, t("ui.drops.tab_all")));
+        onclick: async () => { S.pool = ALL; await loadTable(); } }, t("ui.drops.tab_all")),
+      el("button", { class: "tab", type: "button", role: "tab", id: "drops-tab-missing", "data-pool": MISS, "aria-selected": String(S.pool === MISS),
+        onclick: async () => { S.pool = MISS; await loadTable(); } }, t("ui.drops.tab_missing", { n: S.ov.missing })));
   }
 
   /* ---------------------------------------------------------------- panel principal */
@@ -90,7 +95,7 @@ const Drops = (() => {
     syncSide();
   }
   /* «Igualar pesos» e «Auto-normalizar» trabalham sobre UM pool: ficam desligados na aba «Todos». */
-  function syncSide() { const b = document.getElementById("drops-eq-weights"); if (b) b.disabled = S.pool === ALL; }
+  function syncSide() { const b = document.getElementById("drops-eq-weights"); if (b) b.disabled = S.pool === ALL || S.pool === MISS; }
 
   /* ---------------------------------------------------------------- aba «Todos»: uma linha por carta, uma coluna por pool */
   const cellKey = (pool, id) => pool + ":" + id;
@@ -245,18 +250,13 @@ const Drops = (() => {
     refs.rev = el("div", { class: "rev-list" });
     const reverse = el("div", { class: "card panel side-card" }, el("h3", {}, t("ui.drops.reverse_title")), search, refs.rev);
 
-    const n = S.ov.missing;
-    const missing = el("div", { class: "card panel side-card" },
-      el("div", { class: "panel-head" }, el("h3", {}, t("ui.drops.missing_title")), UI.tag(plural(n, "ui.drops.missing_count_one", "ui.drops.missing_count_other"), "accent")),
-      UI.button(t("ui.drops.missing_add"), { kind: "secondary", disabled: n === 0, onclick: missingDialog }));
-
     const sw = UI.switch(t("ui.drops.apply_all", { n: 39 }), { checked: S.all, onchange: (v) => { S.all = v; } });
     const bulk = el("div", { class: "card panel side-card" }, el("h3", {}, t("ui.drops.bulk_title")),
       UI.button(t("ui.drops.eq_categories"), { kind: "secondary", onclick: () => equalizeDialog("categories") }),
       UI.button(t("ui.drops.eq_tec_pow"), { kind: "secondary", onclick: () => equalizeDialog("tec_pow") }),
       UI.button(t("ui.drops.eq_weights"), { kind: "secondary", id: "drops-eq-weights", onclick: () => equalizeDialog("weights") }),
       UI.button(t("ui.drops.eq_deck"), { kind: "secondary", id: "drops-eq-deck", onclick: alignDeckDialog }), sw);
-    refs.side.replaceChildren(reverse, missing, bulk);
+    refs.side.replaceChildren(reverse, bulk);
     drawReverse();
   }
   function drawReverse() {
@@ -269,27 +269,110 @@ const Drops = (() => {
     refs.rev.replaceChildren(...rows);
   }
 
-  async function missingDialog() {
-    const n = S.ov.missing;
-    const checks = S.ov.pools.map((p, i) => UI.checkbox(p, { checked: i < 2 }));
-    const scope = S.all ? t("ui.drops.scope_all", { n: 39 }) : t("ui.drops.scope_one", { name: duelistName() });
-    await UI.modal({ title: plural(n, "ui.drops.missing_dlg_one", "ui.drops.missing_dlg_other"), closeLabel: t("ui.common.close"),
-      body: el("div", { class: "stack" }, el("div", {}, t("ui.drops.missing_dlg_body")), el("div", { class: "stack tight" }, checks),
-        el("div", { class: "muted" }, t("ui.drops.missing_dlg_note", { w: 16, scope }))),
-      buttons: [{ label: t("ui.common.cancel"), kind: "secondary", value: false },
-        { label: t("ui.drops.missing_dlg_run"), kind: "primary", onclick: async (close) => {
-          const pools = S.ov.pools.filter((p, i) => checks[i].input.checked);
-          const r = await Pool.api().drops_missing_add(pools, S.all, S.did);
-          if (!r.ok) { UI.toast("error", r.error); return; }
-          close(true);
-          UI.toast("success", t("ui.drops.toast_missing", { cards: r.cards, duelists: r.duelists, pools: r.pools, w: r.weight }));
-          await refreshAll();
-        } }] });
+  /* ---------------------------------------------------------------- aba «Ausentes»: carta a carta, pool(s) de destino + peso */
+  async function loadMissing() {
+    const m = S.miss;
+    m.data = await Pool.api().drops_missing_list(m.q, m.type, m.buy);
+    S.ov.missing = m.data.total;
+    drawMissing();
+  }
+  const missItems = () => Object.keys(S.miss.pick).filter(id => S.miss.pick[id].length).map(id =>
+    ({ id: Number(id), pools: S.miss.pick[id], weight: id in S.miss.w ? S.miss.w[id] : String(S.miss.data.default_weight) }));
+  const missWeightOk = (id) => { const v = (id in S.miss.w ? S.miss.w[id] : String(S.miss.data.default_weight)).trim(); return /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 2048; };
+  function missSorted() {
+    const { key, dir } = S.miss.sort, rows = S.miss.data.rows.slice();
+    const val = (r) => (key === "name" ? r.name : key === "type" ? r.type_id : key === "cost" ? r.cost : key === "atk" ? r.atk : r.id);
+    rows.sort((a, b) => { const x = val(a), y = val(b); const c = typeof x === "string" ? x.localeCompare(y) : x - y; return (c || a.id - b.id) * dir; });
+    return rows;
+  }
+  let missTimer = null;
+  function missRefresh() {
+    const items = missItems(), bad = items.some(it => !missWeightOk(it.id));
+    if (refs.missApply) refs.missApply.disabled = !items.length || bad;
+    if (refs.missClear) refs.missClear.disabled = !items.length;
+    clearTimeout(missTimer);
+    missTimer = setTimeout(async () => {
+      if (!refs.missSummary) return;
+      if (!items.length) { refs.missSummary.replaceChildren(el("span", { class: "muted" }, t("ui.drops.miss_hint"))); S.miss.info = null; return; }
+      if (bad) { refs.missSummary.replaceChildren(el("span", { class: "muted" }, t("ui.drops.miss_bad_weight"))); return; }
+      const info = await Pool.api().drops_missing_info(items, S.all, S.did);
+      S.miss.info = info;
+      if (!refs.missSummary) return;
+      if (!info.ok) { refs.missSummary.replaceChildren(el("span", { class: "muted" }, info.error)); return; }
+      const parts = [el("span", {}, t("ui.drops.miss_pending", { n: items.length, scope: S.all ? t("ui.drops.scope_all", { n: 39 }) : duelistName() }))];
+      for (const p of S.ov.pools) {
+        const v = info.pools[p]; if (!v) continue;
+        const txt = S.all ? t("ui.drops.miss_pool_all", { pool: p, n: v.cards }) : t("ui.drops.miss_pool_one", { pool: p, n: v.cards, before: v.before, after: v.after });
+        parts.push(UI.tag(txt, S.all || v.after === 2048 ? "accent" : "warn"));
+      }
+      if (info.clipped) parts.push(el("span", { class: "muted" }, t("ui.drops.miss_clipped", { n: info.clipped })));
+      else if (S.all && info.bad_before) parts.push(el("span", { class: "muted" }, t("ui.drops.miss_fixed", { n: info.bad_before })));
+      refs.missSummary.replaceChildren(...parts);
+    }, 120);
+  }
+  function drawMissing() {
+    const m = S.miss, d = m.data, keep = refs.body ? refs.body.scrollTop : 0, kids = [];
+    kids.push(el("div", { class: "panel-head" }, el("h2", { class: "big" }, duelistName()), el("div", { class: "head-right" }, duelistSelect(),
+      UI.tag(t("ui.drops.miss_count", { shown: d.shown, total: d.total }), "accent"))));
+    kids.push(poolTabs());
+    const search = UI.field("", { type: "search", id: "drops-mq", placeholder: t("ui.drops.miss_search"), value: m.q,
+      oninput: debounce(async (e) => { m.q = e.target.value; await loadMissing(); const f = document.getElementById("drops-mq"); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }, 180) });
+    const typeSel = UI.field("", { type: "select", id: "drops-mtype", options: [["-1", t("ui.drops.miss_all_types")]].concat(d.types.map(x => [String(x), typeName(x)])), value: String(m.type),
+      oninput: async (e) => { m.type = Number(e.target.value); await loadMissing(); } });
+    const buySel = UI.field("", { type: "select", id: "drops-mbuy", options: [["all", t("ui.drops.miss_buy_all")], ["yes", t("ui.drops.miss_buy_yes")], ["no", t("ui.drops.miss_buy_no")]], value: m.buy,
+      oninput: async (e) => { m.buy = e.target.value; await loadMissing(); } });
+    refs.missClear = UI.button(t("ui.drops.miss_clear"), { id: "drops-miss-clear", kind: "secondary", disabled: true, onclick: () => { m.pick = {}; m.w = {}; drawMissing(); } });
+    kids.push(el("div", { class: "toolbar wrap" }, search, typeSel, buySel, refs.missClear));
+    if (!d.rows.length) kids.push(el("div", { class: "panel-scroll" }, UI.empty(t(d.total ? "ui.drops.miss_none_filter" : "ui.drops.miss_none_title"), d.total ? "" : t("ui.drops.miss_none_desc"))));
+    else {
+      const th = (key, label, cls) => el("th", { class: cls || "", "aria-sort": m.sort.key === key ? (m.sort.dir === 1 ? "ascending" : "descending") : "none" },
+        el("button", { class: "th-sort", type: "button", "data-sort": key, onclick: () => { m.sort = { key, dir: m.sort.key === key ? -m.sort.dir : 1 }; drawMissing(); } },
+          label + (m.sort.key === key ? (m.sort.dir === 1 ? " ▲" : " ▼") : "")));
+      const colAll = (p) => { const c = el("input", { type: "checkbox", class: "miss-chk", "data-col": p, "aria-label": t("ui.drops.miss_col_all", { pool: p }) });
+        const vis = d.rows.map(r => r.id);
+        c.checked = vis.length > 0 && vis.every(id => (m.pick[id] || []).includes(p));
+        c.addEventListener("change", () => { for (const id of vis) { const a = new Set(m.pick[id] || []); if (c.checked) a.add(p); else a.delete(p); m.pick[id] = S.ov.pools.filter(x => a.has(x)); } drawMissing(); });
+        return el("th", { class: "chk" }, el("label", { class: "chk-head" }, c, el("span", {}, p))); };
+      const body = el("tbody", {}, missSorted().map(r => {
+        const picked = m.pick[r.id] || [];
+        const w = el("input", { class: "input weight-input", type: "text", inputmode: "numeric", "data-id": r.id, "aria-label": t("ui.drops.miss_weight") + " — " + r.name,
+          value: r.id in m.w ? m.w[r.id] : String(d.default_weight), "aria-invalid": missWeightOk(r.id) ? "false" : "true" });
+        w.addEventListener("input", () => { m.w[r.id] = w.value; w.setAttribute("aria-invalid", missWeightOk(r.id) ? "false" : "true"); missRefresh(); });
+        return el("tr", { "data-id": r.id },
+          el("td", {}, "#" + pad3(r.id) + " " + r.name), el("td", {}, typeName(r.type_id)), el("td", { class: "num" }, r.atk + "/" + r.def),
+          el("td", { class: "num" }, fmt(r.cost)), el("td", {}, t(r.buyable ? "ui.drops.miss_yes" : "ui.drops.miss_no")),
+          S.ov.pools.map(p => { const c = el("input", { type: "checkbox", class: "miss-chk", "data-id": r.id, "data-pool": p, "aria-label": "#" + pad3(r.id) + " → " + p });
+            c.checked = picked.includes(p);
+            c.addEventListener("change", () => { const a = new Set(m.pick[r.id] || []); if (c.checked) a.add(p); else a.delete(p); m.pick[r.id] = S.ov.pools.filter(x => a.has(x)); missRefresh(); });
+            return el("td", { class: "chk" }, c); }),
+          el("td", { class: "num" }, w));
+      }));
+      refs.body = el("div", { class: "panel-scroll" }, el("table", { class: "table pool-table all-table miss-table" },
+        el("thead", {}, el("tr", {}, th("name", t("ui.drops.all_col_card")), th("type", t("ui.pool.col_type")), th("atk", "ATK/DEF", "num"), th("cost", t("ui.drops.miss_cost"), "num"),
+          el("th", {}, t("ui.drops.miss_buy")), S.ov.pools.map(colAll), el("th", { class: "num" }, t("ui.drops.miss_weight")))), body));
+      kids.push(refs.body);
+    }
+    refs.missSummary = el("div", { class: "miss-summary", id: "drops-miss-summary" });
+    refs.missApply = UI.button(t("ui.drops.miss_apply"), { id: "drops-miss-apply", disabled: true, onclick: applyMissing });
+    kids.push(el("div", { class: "miss-foot" }, refs.missSummary,
+      el("div", { class: "toolbar" }, UI.button(t("ui.drops.undo"), { id: "drops-undo", kind: "secondary", disabled: !S.undo, onclick: undo }), refs.missApply)));
+    refs.main.replaceChildren(...kids);
+    if (refs.body) refs.body.scrollTop = keep;
+    missRefresh(); syncSide();
+  }
+  async function applyMissing() {
+    const items = missItems();
+    if (!items.length) return;
+    const r = await Pool.api().drops_missing_apply(items, S.all, S.did);
+    if (!r.ok) { UI.toast("error", r.error || t("ui.pool.toast_failed")); return; }
+    UI.toast("success", t("ui.drops.toast_miss", { cards: items.length, added: r.added }));
+    S.miss.pick = {}; S.miss.w = {}; S.undo = r.can_undo; S.ov.missing = r.missing;
+    await loadMissing();
   }
 
   /* «Igualar ao baralho»: SUBSTITUI as categorias escolhidas pelas cartas do baralho do oponente (peso igual). */
   async function alignDeckDialog() {
-    const checks = S.ov.pools.map(p => UI.checkbox(p, { checked: S.pool === ALL || S.pool === p }));
+    const checks = S.ov.pools.map(p => UI.checkbox(p, { checked: S.pool === ALL || S.pool === MISS || S.pool === p }));
     const all = UI.checkbox(t("ui.drops.apply_all", { n: 39 }), { checked: S.all });
     const preview = el("div", { class: "muted", id: "drops-deck-preview" });
     const pickedPools = () => S.ov.pools.filter((p, i) => checks[i].input.checked);
@@ -326,7 +409,7 @@ const Drops = (() => {
   }
 
   async function equalizeDialog(op) {
-    if (S.pool === ALL && op === "weights") return;
+    if ((S.pool === ALL || S.pool === MISS) && op === "weights") return;
     const info = await Pool.api().drops_equalize_info(op, S.pool, S.all, S.did);
     const all = UI.checkbox(t("ui.drops.apply_all", { n: 39 }), { checked: S.all });
     const kids = [el("div", {}, info.desc)];

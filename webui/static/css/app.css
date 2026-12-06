@@ -246,6 +246,11 @@ ul.plain.small { font-size: 12px; }
 .all-table tfoot th, .all-table tfoot td { position: sticky; bottom: 0; background: var(--card, var(--soft)); border-top: 1px solid var(--warn-border, currentColor); font-weight: 600; }
 .th-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; font-weight: 600; cursor: pointer; }
 .th-sort:hover { text-decoration: underline; }
+.miss-table .chk, .miss-table th.chk { text-align: center; padding: 0 6px; width: 1%; }
+.miss-chk { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
+.chk-head { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
+.miss-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--border-soft); margin-top: 8px; }
+.miss-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; flex: 1 1 320px; min-width: 0; }
 .duelist-list { display: grid; align-content: start; gap: 2px; }
 .d-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px 10px; font-size: 13px; font-weight: 500; }
 .d-item:hover { background: var(--soft); }
