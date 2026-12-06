@@ -104,7 +104,8 @@ This project is a fork of [ZeuskaF/ygo-fm-rom-suite](https://github.com/ZeuskaF/
 11. **Fixes:** the real state is shown when saving a drop, the drop multiplier has a safe fallback value, and others listed in [CHANGELOG.md](CHANGELOG.md).
 12. **Removed:** the two-ISO merge (`core/merger.py`), the command line, the "AI Difficulty/Aggressiveness" field and the starting deck's "+48 weight" button. The per-section "Import from mod…" was replaced by selective import in Project.
 13. **Drops: “All” table and “Match to deck”.** The “All” tab lists every drop of the duelist (union of the three pools) in one table with a weight per category, direct cell editing, live sums (2048) and undo; “Match to deck…” replaces the chosen categories with the cards of the opponent's deck, with equal weight (each duelist uses their own deck in the “all 39” mode), with a preview and undo.
-14. **Old Tk interface kept in `legacy/`**, for reference only until 1.0.
+14. **«Missing» tab, clearer starter deck and responsive Project screen.** «Missing» is its own screen inside Drops: it lists the cards no duelist drops (search, type filter, sorting), lets you tick, card by card, the destination pool(s) (SA-POW/BCD/SA-TEC) and the initial weight (16 by default), shows a summary (cards and sum before → after, closing at 2048) and applies in batch with undo. In the starter deck each pool reads «Pool N · content · N draws» (draws are not editable), with «Draws X card(s) per deck» and the total «= 40 cards». The Project screen now uses the full width of the frame.
+15. **Old Tk interface kept in `legacy/`**, for reference only until 1.0.
 
 ## Credits and licenses
 

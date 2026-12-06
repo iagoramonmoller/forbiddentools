@@ -104,7 +104,8 @@ Este proyecto es un fork de [ZeuskaF/ygo-fm-rom-suite](https://github.com/Zeuska
 11. **Correcciones:** al guardar un drop se muestra el estado real, el multiplicador de drops tiene un valor de reserva seguro, y otras listadas en [CHANGELOG.md](CHANGELOG.md).
 12. **Eliminados:** la fusión de dos ISOs (`core/merger.py`), la línea de comandos, el campo «Dificultad/Agresividad IA» y el botón «+48 peso» del mazo inicial. El «Importar de mod…» por sección se sustituyó por la importación selectiva en Proyecto.
 13. **Drops: tabla «Todos» e «Igualar al mazo».** La pestaña «Todos» lista todos los drops del duelista (unión de los tres pools) en una tabla con un peso por categoría, edición directa de celdas, sumas en vivo (2048) y deshacer; «Igualar al mazo…» reemplaza las categorías elegidas por las cartas del mazo del oponente, con peso igual (cada duelista usa su propio mazo en el modo «todos los 39»), con vista previa y deshacer.
-14. **Interfaz Tk antigua mantenida en `legacy/`**, solo como referencia hasta la 1.0.
+14. **Pestaña «Ausentes», mazo inicial más claro y Proyecto adaptable.** «Ausentes» es una pantalla propia dentro de Drops: lista las cartas que ningún duelista suelta (búsqueda, filtro por tipo, orden), permite marcar carta por carta el/los pool(s) de destino (SA-POW/BCD/SA-TEC) y el peso inicial (16 por defecto), muestra el resumen (cartas y suma antes → después, cierra en 2048) y aplica en lote con deshacer. En el mazo inicial cada pool aparece como «Pool N · contenido · N sorteos» (los sorteos no son editables), con «Sortea X carta(s) por mazo» y el total «= 40 cartas». La pantalla Proyecto usa todo el ancho del marco.
+15. **Interfaz Tk antigua mantenida en `legacy/`**, solo como referencia hasta la 1.0.
 
 ## Créditos y licencias
 
