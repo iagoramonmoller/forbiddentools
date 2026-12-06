@@ -19,6 +19,28 @@ Zip con `project.json` y `assets/*`. Todo es **relativo a la ISO Vanilla (SLUS-0
 Al aplicar, cada edición se comprueba contra su valor «de»: si no coincide es un **conflicto** (política `keep`
 u `overwrite`). Un hash de Vanilla distinto genera un aviso.
 
+## Importação seletiva ao abrir (webui, Etapa 11)
+Ao abrir um `.fmproj` em **Projeto › Abrir projeto**, depois de validar o arquivo (e os avisos de base diferente / versão antiga),
+a interface lista só as categorias que **diferem da Vanilla carregada** (o `.fmproj` guarda apenas diferenças), todas marcadas,
+com «Marcar/Desmarcar tudo». Só o marcado é aplicado, com o mesmo passo de conflitos (`keep`/`overwrite`) restrito à seleção.
+Se nada difere, aparece um aviso em vez de um diálogo vazio. Implementação: `services/project_flow.py` (`describe`, `filter_project`,
+`ProjectFlow.open_select`; `open_apply` aplica a seleção, sem seleção = tudo, como antes).
+
+| Categoria | Seção do `.fmproj` | Unidade da contagem |
+|---|---|---|
+| Cartas | `cards` | cartas editadas |
+| Fusões | `fusions` | fusões adicionadas + removidas + alteradas |
+| Oponentes | `deck_pools` | duelistas com o baralho (pool Deck) alterado |
+| Drops | `drops` | duelistas com algum pool de drops alterado |
+| Baralho inicial | `starter` | pools do baralho inicial alterados |
+| Arte das cartas | `art` | cartas com arte própria |
+| Tela inicial / Fundo | `title` / `title_background` | imagens (1) |
+| Motor (opções) | `engine` | ajustes diferentes do padrão (multiplicador, bônus, 8 bits, atan, remover motor) |
+
+Não são oferecidos os campos de duelo (`fields`): a interface nova os ignora. Importação **parcial** não troca o nome/versão do MOD nem
+o «projeto atual» e o estado fica «com alterações»; importação **completa** (tudo marcado) = comportamento anterior.
+O motor só é alterado se «Motor» estiver marcado.
+
 ## Limitaciones
 - El cambio de **tipo** de carta está bloqueado: no se guarda ni se aplica.
 - No existe el motor «Vanilla X5 original»: un X5 se mapea al motor de la suite con multiplicador 5.

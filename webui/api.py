@@ -374,6 +374,9 @@ class Api:
     def open_project_preview(self, path: str) -> Dict[str, Any]:
         return self._flow.open_preview(path)
 
+    def open_project_select(self, categories) -> Dict[str, Any]:
+        return self._flow.open_select(list(categories or []))
+
     def open_project_apply(self, policy: str = "keep") -> Dict[str, Any]:
         res = self._flow.open_apply(policy)
         if res.get("ok"):

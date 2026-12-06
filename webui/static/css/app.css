@@ -99,6 +99,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .unsaved::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .stackrow { gap: 14px; justify-content: flex-start; }
 .pathbox { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; background: var(--soft); border: 1px solid var(--border-soft); border-radius: 7px; padding: 7px 10px; word-break: break-all; }
+.importlist { display: flex; flex-direction: column; border: 1px solid var(--border, currentColor); border-radius: 8px; }
+.importrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; }
+.importrow + .importrow { border-top: 1px solid var(--border, rgba(128,128,128,.3)); }
+.importcount { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.importcount .muted { font-weight: 400; }
 .sigrow { display: flex; align-items: baseline; gap: 12px; }
 .siglabel { flex: 0 0 150px; color: var(--text-2); font-size: 12px; }
 .sigrow code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }

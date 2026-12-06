@@ -147,13 +147,18 @@ Project.openPath = async function (path) {
     });
     if (r !== "go") return abort();
   }
+  const picked = await Project.importDialog(prev.categories || []);
+  if (!picked) return abort();
+  const sel = await api().open_project_select(picked);
+  if (!sel.ok) { await abort(); return errorDialog(t("ui.dialog.projecterror.title"), t("ui.dialog.projecterror.generic", { error: sel.motivo || "" })); }
+  const conflicts = sel.conflicts;
   let policy = "keep";
-  if (prev.conflicts.length) {
-    const shown = prev.conflicts.slice(0, 50);
+  if (conflicts.length) {
+    const shown = conflicts.slice(0, 50);
     const rows = shown.map(c => ({ item: c.section + " · " + c.key, exp: String(c.expected), act: String(c.actual) }));
     const body = el("div", { class: "stack" }, t("ui.dialog.conflicts.body"),
       UI.table([{ key: "item", label: t("ui.dialog.conflicts.col_item") }, { key: "exp", label: t("ui.dialog.conflicts.col_expected") }, { key: "act", label: t("ui.dialog.conflicts.col_actual") }], rows, { maxHeight: 240 }),
-      prev.conflicts.length > shown.length ? el("div", { class: "muted" }, t("ui.dialog.conflicts.more", { n: prev.conflicts.length - shown.length })) : null);
+      conflicts.length > shown.length ? el("div", { class: "muted" }, t("ui.dialog.conflicts.more", { n: conflicts.length - shown.length })) : null);
     const r = await UI.modal({
       title: t("ui.dialog.conflicts.title"), body, wide: true, closeLabel: t("ui.common.close"),
       buttons: [{ label: t("ui.common.cancel"), kind: "ghost", value: "cancel", left: true },
@@ -164,8 +169,51 @@ Project.openPath = async function (path) {
   }
   const res = await api().open_project_apply(policy);
   await refreshState();
-  if (res.ok) { UI.toast("success", t("ui.toast.project_opened", { name: fileName(path) })); renderScreen(); }
-  else errorDialog(t("ui.dialog.projecterror.title"), t("ui.dialog.projecterror.generic", { error: res.motivo || "" }));
+  if (res.ok) {
+    UI.toast("success", res.partial ? t("ui.toast.project_imported", { name: fileName(path), n: picked.length }) : t("ui.toast.project_opened", { name: fileName(path) }));
+    renderScreen();
+  } else errorDialog(t("ui.dialog.projecterror.title"), t("ui.dialog.projecterror.generic", { error: res.motivo || "" }));
+};
+
+/* Diálogo de importação seletiva: uma caixa por categoria que difere da Vanilla, com a contagem na unidade natural.
+   Devolve a lista de ids marcados, ou null se cancelar. Sem categorias, avisa e devolve null. */
+Project.importDialog = async function (cats) {
+  if (!cats.length) {
+    await UI.modal({ title: t("ui.dialog.import.none_title"), body: t("ui.dialog.import.none_body"), closeLabel: t("ui.common.close"), buttons: [{ label: t("ui.common.close"), kind: "primary", value: "ok" }] });
+    return null;
+  }
+  const NAMES = {
+    cards: t("ui.dialog.import.cat_cards"), fusions: t("ui.dialog.import.cat_fusions"), opponents: t("ui.dialog.import.cat_opponents"),
+    drops: t("ui.dialog.import.cat_drops"), starter: t("ui.dialog.import.cat_starter"), art: t("ui.dialog.import.cat_art"),
+    title: t("ui.dialog.import.cat_title"), title_background: t("ui.dialog.import.cat_title_background"), engine: t("ui.dialog.import.cat_engine"),
+  };
+  const UNITS = {
+    cards: t("ui.dialog.import.unit_cards"), fusions: t("ui.dialog.import.unit_fusions"), duelists: t("ui.dialog.import.unit_duelists"),
+    pools: t("ui.dialog.import.unit_pools"), settings: t("ui.dialog.import.unit_settings"), images: t("ui.dialog.import.unit_images"),
+  };
+  const boxes = cats.map(c => {
+    const cb = UI.checkbox(NAMES[c.id] || c.id, { checked: true, onchange: () => sync() });
+    cb.dataset.cat = c.id;
+    return { c, cb, row: el("div", { class: "importrow" }, cb, el("span", { class: "importcount" }, fmt(c.count) + " ", el("span", { class: "muted" }, UNITS[c.unit] || c.unit))) };
+  });
+  const info = el("span", { class: "muted", id: "import-selected" });
+  const allBtn = UI.button("", { kind: "ghost", id: "import-toggle-all", onclick: () => { const on = boxes.some(b => !b.cb.input.checked); boxes.forEach(b => { b.cb.input.checked = on; }); sync(); } });
+  const body = el("div", { class: "stack" }, t("ui.dialog.import.body"), el("div", { class: "importlist" }, boxes.map(b => b.row)), el("div", { class: "row" }, allBtn, info));
+  const modal = UI.modal({
+    title: t("ui.dialog.import.title"), body, wide: false, closeLabel: t("ui.common.close"),
+    buttons: [{ label: t("ui.common.cancel"), kind: "secondary", value: "cancel" }, { label: t("ui.dialog.import.run"), kind: "primary", value: "go", id: "import-run" }],
+  });
+  function sync() {
+    const n = boxes.filter(b => b.cb.input.checked).length;
+    info.textContent = t("ui.dialog.import.selected", { n, total: boxes.length });
+    allBtn.textContent = n === boxes.length ? t("ui.dialog.import.unmark_all") : t("ui.dialog.import.mark_all");
+    const run = document.getElementById("import-run");
+    if (run) run.disabled = n === 0;
+  }
+  sync();
+  const r = await modal;
+  if (r !== "go") return null;
+  return boxes.filter(b => b.cb.input.checked).map(b => b.c.id);
 };
 
 /* ---------------------------------------------------------------- guardar proyecto */
