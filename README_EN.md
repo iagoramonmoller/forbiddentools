@@ -66,7 +66,7 @@ The generated image is verified (size, ISO 9660, EDC/ECC of the changed sectors,
 ## `.fmproj` projects
 
 - **Open project (.fmproj)…** validates the file and opens the "What to import from the project" dialog: one checkbox per category that **differs from the Vanilla**, with the count (cards, fusions, duelists, pools…). Only what is ticked is applied; conflicts with what you already edited are listed first.
-- **Extract a project from a mod ISO…** is a separate function: it compares a mod's ISO with the Vanilla and creates a `.fmproj`, without loading the mod.
+- **Extract a project from a mod ISO…** is a separate function: it compares a mod's ISO with the Vanilla and creates a `.fmproj`, without loading the mod. Besides what the suite edits, it recovers the **title screen** (logo and background, rebuilt from the disc) and the **card artwork** (large image and thumbnail, copied faithfully from the disc, only the ones that differ from the Vanilla). Note: that artwork belongs to third parties; check with the mod's author before sharing the `.fmproj`.
 - Format: see [docs/FMPROJ.md](docs/FMPROJ.md) (Spanish).
 
 ## `.bps` patch and Patcher

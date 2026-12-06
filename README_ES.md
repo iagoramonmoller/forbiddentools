@@ -66,7 +66,7 @@ La imagen generada se verifica (tamaño, ISO 9660, EDC/ECC de los sectores cambi
 ## Proyectos `.fmproj`
 
 - **Abrir proyecto (.fmproj)…** valida el archivo y abre el diálogo «Qué importar del proyecto»: una casilla por categoría que **difiere de la Vanilla**, con el conteo (cartas, fusiones, duelistas, pools…). Solo se aplica lo marcado; los conflictos con lo que ya editaste se listan antes.
-- **Extraer proyecto de una ISO de mod…** es otra función: compara la ISO de un mod con la Vanilla y crea un `.fmproj`, sin cargar el mod.
+- **Extraer proyecto de una ISO de mod…** es otra función: compara la ISO de un mod con la Vanilla y crea un `.fmproj`, sin cargar el mod. Además de lo que la suite edita, recupera la **pantalla de título** (logo y fondo, reconstruidos del disco) y el **arte de las cartas** (imagen grande y miniatura, copiadas fielmente del disco, solo las que difieren de la Vanilla). Atención: ese arte es de terceros; confirma con el autor del mod antes de compartir el `.fmproj`.
 - Formato: ver [docs/FMPROJ.md](docs/FMPROJ.md).
 
 ## Parche `.bps` y Aplicador
