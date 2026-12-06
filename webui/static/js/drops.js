@@ -87,7 +87,7 @@ const Drops = (() => {
       const edit = S.edit && r ? { value: S.edit.value, invalid: S.edit.value !== "" && !/^\d+$/.test(S.edit.value.trim()),
         pctNow: /^\d+$/.test(S.edit.value.trim()) ? Math.min(2048, Number(S.edit.value)) / 20.48 : null,
         oninput: (v) => { S.edit.value = v; refs.save.disabled = !pending().valid; }, onenter: saveWeight } : null;
-      refs.body = el("div", { class: "panel-scroll" }, Pool.table(S.data.rows, { sel: S.sel, onSelect: (id) => { S.sel = id; syncEdit(); drawMain(); }, edit }));
+      refs.body = el("div", { class: "panel-scroll" }, Pool.table(S.data.rows, { sortKey: "drops", sel: S.sel, onSelect: (id) => { S.sel = id; syncEdit(); drawMain(); }, edit }));
       kids.push(refs.body);
     }
     refs.main.replaceChildren(...kids);
@@ -122,16 +122,9 @@ const Drops = (() => {
     refreshAllBar();
   }
   function sortedRows() {
-    const { key, dir } = S.sort;
-    const rows = S.union.rows.slice();
-    rows.sort((a, b) => {
-      let c;
-      if (key === "name") c = a.name.localeCompare(b.name);
-      else if (key === "id") c = a.id - b.id;
-      else c = a.weights[key] - b.weights[key];
-      return (c || a.id - b.id) * dir;
-    });
-    return rows;
+    const g = { name: r => r.name, id: r => r.id };
+    for (const p of S.union.pools) g[p] = r => Number(r.weights[p] || 0);
+    return UI.Sort.apply(S.union.rows, S.sort, g);
   }
   function refreshAllBar() {
     const n = dirtyCount(), sums = liveSums();
@@ -161,9 +154,7 @@ const Drops = (() => {
     kids.push(el("div", { class: "muted" }, t("ui.drops.all_hint")));
     if (!u.rows.length) kids.push(el("div", { class: "panel-scroll" }, UI.empty(t("ui.drops.all_empty"), "")));
     else {
-      const th = (key, label, cls) => el("th", { class: cls || "", "aria-sort": S.sort.key === key ? (S.sort.dir === 1 ? "ascending" : "descending") : "none" },
-        el("button", { class: "th-sort", type: "button", "data-sort": key, onclick: () => { S.sort = { key, dir: S.sort.key === key ? -S.sort.dir : (key === "name" || key === "id" ? 1 : -1) }; drawAll(); } },
-          label + (S.sort.key === key ? (S.sort.dir === 1 ? " ▲" : " ▼") : "")));
+      const th = (key, label, cls) => UI.Sort.th(label, key, S.sort, (n) => { S.sort = n; drawAll(); }, { cls, first: key === "name" || key === "id" ? 1 : -1 });
       const body = el("tbody", {}, sortedRows().map(r => el("tr", { "data-id": r.id },
         el("td", {}, "#" + pad3(r.id) + " " + r.name),
         u.pools.map(p => {
@@ -280,10 +271,10 @@ const Drops = (() => {
     ({ id: Number(id), pools: S.miss.pick[id], weight: id in S.miss.w ? S.miss.w[id] : String(S.miss.data.default_weight) }));
   const missWeightOk = (id) => { const v = (id in S.miss.w ? S.miss.w[id] : String(S.miss.data.default_weight)).trim(); return /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 2048; };
   function missSorted() {
-    const { key, dir } = S.miss.sort, rows = S.miss.data.rows.slice();
-    const val = (r) => (key === "name" ? r.name : key === "type" ? r.type_id : key === "cost" ? r.cost : key === "atk" ? r.atk : r.id);
-    rows.sort((a, b) => { const x = val(a), y = val(b); const c = typeof x === "string" ? x.localeCompare(y) : x - y; return (c || a.id - b.id) * dir; });
-    return rows;
+    const m = S.miss, g = { name: r => r.name, type: r => typeName(r.type_id), atk: r => Number(r.atk), cost: r => Number(r.cost), id: r => r.id,
+      buy: r => (r.buyable ? 1 : 0), weight: r => { const v = r.id in m.w ? m.w[r.id] : String(m.data.default_weight); return v.trim() === "" ? null : Number(v); } };
+    for (const p of S.ov.pools) g["pool:" + p] = r => ((m.pick[r.id] || []).includes(p) ? 1 : 0);
+    return UI.Sort.apply(m.data.rows, m.sort, g);
   }
   let missTimer = null;
   function missRefresh() {
@@ -325,14 +316,13 @@ const Drops = (() => {
     kids.push(el("div", { class: "toolbar wrap" }, search, typeSel, buySel, refs.missClear));
     if (!d.rows.length) kids.push(el("div", { class: "panel-scroll" }, UI.empty(t(d.total ? "ui.drops.miss_none_filter" : "ui.drops.miss_none_title"), d.total ? "" : t("ui.drops.miss_none_desc"))));
     else {
-      const th = (key, label, cls) => el("th", { class: cls || "", "aria-sort": m.sort.key === key ? (m.sort.dir === 1 ? "ascending" : "descending") : "none" },
-        el("button", { class: "th-sort", type: "button", "data-sort": key, onclick: () => { m.sort = { key, dir: m.sort.key === key ? -m.sort.dir : 1 }; drawMissing(); } },
-          label + (m.sort.key === key ? (m.sort.dir === 1 ? " ▲" : " ▼") : "")));
+      const th = (key, label, cls) => UI.Sort.th(label, key, m.sort, (n) => { m.sort = n; drawMissing(); }, { cls });
       const colAll = (p) => { const c = el("input", { type: "checkbox", class: "miss-chk", "data-col": p, "aria-label": t("ui.drops.miss_col_all", { pool: p }) });
         const vis = d.rows.map(r => r.id);
         c.checked = vis.length > 0 && vis.every(id => (m.pick[id] || []).includes(p));
         c.addEventListener("change", () => { for (const id of vis) { const a = new Set(m.pick[id] || []); if (c.checked) a.add(p); else a.delete(p); m.pick[id] = S.ov.pools.filter(x => a.has(x)); } drawMissing(); });
-        return el("th", { class: "chk" }, el("label", { class: "chk-head" }, c, el("span", {}, p))); };
+        return el("th", { class: "chk sortable", "aria-sort": m.sort.key === "pool:" + p && m.sort.dir ? (m.sort.dir === 1 ? "ascending" : "descending") : "none" },
+          el("div", { class: "chk-head" }, c, UI.Sort.button(p, "pool:" + p, m.sort, (n) => { m.sort = n; drawMissing(); }, -1))); };
       const body = el("tbody", {}, missSorted().map(r => {
         const picked = m.pick[r.id] || [];
         const w = el("input", { class: "input weight-input", type: "text", inputmode: "numeric", "data-id": r.id, "aria-label": t("ui.drops.miss_weight") + " — " + r.name,
@@ -349,7 +339,7 @@ const Drops = (() => {
       }));
       refs.body = el("div", { class: "panel-scroll" }, el("table", { class: "table pool-table all-table miss-table" },
         el("thead", {}, el("tr", {}, th("name", t("ui.drops.all_col_card")), th("type", t("ui.pool.col_type")), th("atk", "ATK/DEF", "num"), th("cost", t("ui.drops.miss_cost"), "num"),
-          el("th", {}, t("ui.drops.miss_buy")), S.ov.pools.map(colAll), el("th", { class: "num" }, t("ui.drops.miss_weight")))), body));
+          th("buy", t("ui.drops.miss_buy")), S.ov.pools.map(colAll), th("weight", t("ui.drops.miss_weight"), "num"))), body));
       kids.push(refs.body);
     }
     refs.missSummary = el("div", { class: "miss-summary", id: "drops-miss-summary" });

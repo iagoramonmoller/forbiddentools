@@ -94,7 +94,7 @@ const Restore = {
 
 /* ---------------------------------------------------------------- Pantalla Cartas */
 const Cards = (() => {
-  const S = { rows: [], total: 0, query: "", type: -1, sel: new Set(), primary: null, anchor: null, form: null, view: null, capacity: null };
+  const S = { raw: [], sort: UI.Sort.state(), rows: [], total: 0, query: "", type: -1, sel: new Set(), primary: null, anchor: null, form: null, view: null, capacity: null };
   const refs = {};
   const api_ = () => window.pywebview.api;
 
@@ -127,9 +127,14 @@ const Cards = (() => {
     return [el("div", { class: "panels cards-grid" }, listPanel, refs.inspector, refs.preview)];
   }
 
+  /* Colunas ordenáveis da lista (só visualização: a seleção, o Shift e as setas seguem a ordem exibida). */
+  const SORTS = () => ({ id: r => r.id, name: r => r.name, atk: r => Number(r.atk), def: r => Number(r.def), type: r => typeName(r.type_id),
+    gs1: r => starName(r.gs1), gs2: r => starName(r.gs2), cost: r => Number(r.cost), password: r => r.password || "" });
+  const resort = () => { S.rows = UI.Sort.apply(S.raw, S.sort, SORTS()); };
+
   async function reload(forceDetail) {
     const r = await api_().cards_list(S.query, S.type);
-    S.rows = r.rows; S.total = r.total;
+    S.raw = r.rows; S.total = r.total; resort();
     S.sel = new Set([...S.sel].filter(id => S.rows.some(x => x.id === id)));
     let changed = !!forceDetail;
     if (!S.rows.some(x => x.id === S.primary)) {
@@ -156,9 +161,11 @@ const Cards = (() => {
       }));
       return;
     }
-    const heads = ["ui.cards.col_id", "ui.cards.col_name", "ui.cards.col_atk", "ui.cards.col_def", "ui.cards.col_type", "ui.cards.col_gs1", "ui.cards.col_gs2", "ui.cards.col_cost", "ui.cards.col_password"];
+    const heads = [["id", "ui.cards.col_id"], ["name", "ui.cards.col_name"], ["atk", "ui.cards.col_atk"], ["def", "ui.cards.col_def"], ["type", "ui.cards.col_type"],
+      ["gs1", "ui.cards.col_gs1"], ["gs2", "ui.cards.col_gs2"], ["cost", "ui.cards.col_cost"], ["password", "ui.cards.col_password"]];
     refs.tbody = el("tbody", {}, S.rows.map(rowEl));
-    const table = el("table", { class: "table compact", tabindex: "0" }, el("thead", {}, el("tr", {}, heads.map(h => el("th", {}, t(h))))), refs.tbody);
+    const table = el("table", { class: "table compact", tabindex: "0" }, el("thead", {}, el("tr", {}, heads.map(([k, h]) =>
+      UI.Sort.th(t(h), k, S.sort, (n) => { S.sort = n; resort(); drawList(); })))), refs.tbody);
     table.addEventListener("click", onRowClick);
     table.addEventListener("keydown", onKey);
     refs.list.replaceChildren(table);

@@ -1305,5 +1305,7 @@
   "ui.preview.cat_art": "Arte",
   "ui.preview.head_art": "Arte de cartas propia",
   "ui.preview.change_art_new": "Arte propia",
-  "ui.preview.change_art_removed": "Arte restaurada a la original"
+  "ui.preview.change_art_removed": "Arte restaurada a la original",
+  "ui.fusions.group_sort": "Ordenar los grupos",
+  "ui.fusions.group_count": "Pares"
 }

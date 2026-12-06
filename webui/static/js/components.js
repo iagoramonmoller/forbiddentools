@@ -132,17 +132,70 @@ UI.card = function (opts = {}, ...kids) {
   return c;
 };
 
-/* Tabla: columns = [{key, label, num}], rows = [{...}]; selected = índice de fila o -1. */
+/* Ordenação por coluna (só de visualização: nunca altera os dados nem a seleção). Um clique no cabeçalho ordena de forma
+   ascendente, o segundo inverte e o terceiro volta à ordem original. Números comparam como números; o resto, por texto com a
+   regra do idioma da interface (e «10» depois de «9»); vazios ficam sempre por último; o desempate é estável (ordem original).
+   Uso: const st = UI.Sort.state(); rows = UI.Sort.apply(raw, st, { col: r => valor });
+        UI.Sort.th(rótulo, "col", st, (novo) => { st = novo; redesenhar(); }, { cls: "num" }). */
+UI.Sort = {
+  state(key = null, dir = 0) { return { key, dir }; },
+  next(state, key, first = 1) {            // first: sentido do 1º clique (1 ascendente, -1 descendente)
+    if (!state || state.key !== key) return { key, dir: first };
+    return state.dir === first ? { key, dir: -first } : { key: null, dir: 0 };
+  },
+  collator() {
+    const loc = (typeof LOCALES !== "undefined" && typeof app !== "undefined" && app.state && LOCALES[app.state.language]) || undefined;
+    if (!UI.Sort._c || UI.Sort._loc !== loc) { UI.Sort._loc = loc; UI.Sort._c = new Intl.Collator(loc, { numeric: true, sensitivity: "base" }); }
+    return UI.Sort._c;
+  },
+  empty: (v) => v === null || v === undefined || v === "" || (typeof v === "number" && Number.isNaN(v)),
+  apply(rows, state, getters) {
+    const g = state && state.key && state.dir ? getters[state.key] : null;
+    if (!g) return rows.slice();
+    const col = UI.Sort.collator(), dir = state.dir;
+    const dec = rows.map((r, i) => ({ r, i, v: g(r) }));
+    dec.sort((x, y) => {
+      const ex = UI.Sort.empty(x.v), ey = UI.Sort.empty(y.v);
+      if (ex || ey) return ex === ey ? x.i - y.i : (ex ? 1 : -1);
+      const c = (typeof x.v === "number" && typeof y.v === "number") ? x.v - y.v : col.compare(String(x.v), String(y.v));
+      return c ? c * dir : x.i - y.i;
+    });
+    return dec.map(d => d.r);
+  },
+  arrow: (state, key) => (state && state.key === key && state.dir ? (state.dir === 1 ? " ▲" : " ▼") : ""),
+  button(label, key, state, onSort, first = 1) {
+    return el("button", { class: "th-sort", type: "button", "data-sort": key, onclick: () => onSort(UI.Sort.next(state, key, first)) }, label + UI.Sort.arrow(state, key));
+  },
+  th(label, key, state, onSort, opts = {}) {
+    const active = state && state.key === key && state.dir !== 0;
+    return el("th", { class: ((opts.cls || "") + " sortable").trim(), "aria-sort": active ? (state.dir === 1 ? "ascending" : "descending") : "none" },
+      UI.Sort.button(label, key, state, onSort, opts.first || 1));
+  },
+};
+
+/* Tabla: columns = [{key, label, num, sort?}], rows = [{..., _sort?: {coluna: valor}}]; selected = índice de fila ou -1.
+   Os cabeçalhos ordenam (opts.sortable === false desliga; coluna com sort: false fica fixa). O valor de ordenação vem de
+   column.sort(row), de row._sort[key] (p. ex. o número cru de um texto formatado) ou do próprio texto da célula.
+   onselect/selected sempre usam o índice ORIGINAL da linha. */
 UI.table = function (columns, rows, opts = {}) {
-  const body = el("tbody", {}, rows.map((r, i) => {
-    const tr = el("tr", { class: i === opts.selected ? "selected" : "", "data-row": i, "aria-selected": i === opts.selected ? "true" : false },
-      columns.map(c => el("td", { class: c.num ? "num" : "" }, r[c.key] ?? "")));
-    if (opts.onselect) tr.addEventListener("click", () => opts.onselect(i, r));
-    return tr;
-  }));
-  const t = el("table", { class: "table" },
-    el("thead", {}, el("tr", {}, columns.map(c => el("th", { class: c.num ? "num" : "" }, c.label)))), body);
-  return el("div", { class: "table-wrap", style: opts.maxHeight ? `max-height:${opts.maxHeight}px` : false }, t);
+  let st = UI.Sort.state();
+  const getters = {};
+  for (const c of columns) getters[c.key] = typeof c.sort === "function" ? c.sort : (r) => (r._sort && c.key in r._sort ? r._sort[c.key] : r[c.key]);
+  const wrap = el("div", { class: "table-wrap", style: opts.maxHeight ? `max-height:${opts.maxHeight}px` : false });
+  const build = () => {
+    const order = UI.Sort.apply(rows.map((r, i) => ({ r, i })), st, Object.fromEntries(Object.entries(getters).map(([k, f]) => [k, (x) => f(x.r)])));
+    const body = el("tbody", {}, order.map(({ r, i }) => {
+      const tr = el("tr", { class: i === opts.selected ? "selected" : "", "data-row": i, "aria-selected": i === opts.selected ? "true" : false },
+        columns.map(c => el("td", { class: c.num ? "num" : "" }, r[c.key] ?? "")));
+      if (opts.onselect) tr.addEventListener("click", () => opts.onselect(i, r));
+      return tr;
+    }));
+    const head = columns.map(c => (opts.sortable === false || c.sort === false) ? el("th", { class: c.num ? "num" : "" }, c.label)
+      : UI.Sort.th(c.label, c.key, st, (n) => { st = n; build(); }, { cls: c.num ? "num" : "" }));
+    wrap.replaceChildren(el("table", { class: "table" }, el("thead", {}, el("tr", {}, head)), body));
+  };
+  build();
+  return wrap;
 };
 
 /* Diálogo modal. buttons = [{label, kind, value, left, disabled}]. Devuelve una promesa con el `value` del botón

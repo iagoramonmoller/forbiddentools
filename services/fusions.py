@@ -162,8 +162,11 @@ def _names(card_db) -> dict:
     return {cid: card_display_name(card_db, cid) for cid in range(1, TOTAL_CARDS + 1)}
 
 
-def list_pairs(fusion_db, card_db, query: str = "", offset: int = 0, limit: int = PAGE_LIMIT) -> dict:
-    """Página de la lista «Por par»: {total, rows:[{a,b,result,name_a,name_b,name_r,phantom}]} ordenada por (A, B)."""
+def list_pairs(fusion_db, card_db, query: str = "", offset: int = 0, limit: int = PAGE_LIMIT,
+               sort_key: str = "", sort_dir: int = 1) -> dict:
+    """Página de la lista «Por par»: {total, rows:[{a,b,result,name_a,name_b,name_r,phantom}]} ordenada por (A, B).
+    ``sort_key`` (a | b | result) ordena TODA la lista por el nombre de esa columna (desempate estable por (A, B));
+    ``sort_dir`` 1 ascendente, -1 descendente. Es solo de visualización."""
     names, ghosts = _names(card_db), phantom_pairs(fusion_db)
     q = query.strip().lower()
     matched = []
@@ -171,6 +174,9 @@ def list_pairs(fusion_db, card_db, query: str = "", offset: int = 0, limit: int 
         if q and q not in f"{names[a]} {names[b]} {names[r]} {a} {b} {r}".lower():
             continue
         matched.append((a, b, r))
+    col = {"a": 0, "b": 1, "result": 2}.get(sort_key)
+    if col is not None:
+        matched.sort(key=lambda m: names[m[col]].casefold(), reverse=(sort_dir < 0))   # estable (también con reverse): empates siguen en orden (A, B)
     rows = [{"a": a, "b": b, "result": r, "name_a": names[a], "name_b": names[b], "name_r": names[r],
              "phantom": (a, b) in ghosts} for a, b, r in matched[offset:offset + limit]]
     return {"total": len(matched), "rows": rows}

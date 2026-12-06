@@ -591,9 +591,9 @@ class Api:
         return {"ok": True, "scope": scope, "can_undo": False}
 
     # ------------------------------------------------------------------ pantalla Fusiones
-    def fusions_pairs(self, query: str = "", offset: int = 0, limit: int = 200) -> Dict[str, Any]:
+    def fusions_pairs(self, query: str = "", offset: int = 0, limit: int = 200, sort_key: str = "", sort_dir: int = 1) -> Dict[str, Any]:
         s = self._session
-        return fusions_svc.list_pairs(s.fusion_db, s.card_db, query or "", int(offset), int(limit))
+        return fusions_svc.list_pairs(s.fusion_db, s.card_db, query or "", int(offset), int(limit), str(sort_key or ""), int(sort_dir or 1))
 
     def fusion_pair_info(self, a: int, b: int) -> Dict[str, Any]:
         s = self._session

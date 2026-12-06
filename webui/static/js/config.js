@@ -284,7 +284,7 @@ const PreviewScreen = (() => {
       const stateLabel = (x) => (x === "warning" ? t("ui.preview.sim_warning") : t("ui.preview.sim_ok"));
       kids.push(UI.table([{ key: "function", label: t("ui.preview.sim_function") }, { key: "file", label: t("ui.preview.sim_file") },
         { key: "bytes", label: t("ui.preview.sim_bytes"), num: true }, { key: "state", label: t("ui.preview.sim_state") }],
-        s.rows.map(r => ({ function: r.function, file: r.file, bytes: fmt(r.bytes), state: stateLabel(r.state) })), { maxHeight: 300 }));
+        s.rows.map(r => ({ function: r.function, file: r.file, bytes: fmt(r.bytes), state: stateLabel(r.state), _sort: { bytes: r.bytes } })), { maxHeight: 300 }));
     } else kids.push(el("div", { class: "muted" }, t("ui.preview.sim_nothing")));
     if (s.errors.length) kids.push(UI.banner("error", el("ul", { class: "plain small" }, s.errors.map(e => el("li", {}, e)))));
     if (s.warnings.length) kids.push(UI.banner("warn", el("ul", { class: "plain small" }, s.warnings.map(w => el("li", {}, w)))));

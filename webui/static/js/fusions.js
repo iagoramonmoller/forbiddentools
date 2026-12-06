@@ -5,8 +5,8 @@
 const Fusions = (() => {
   const S = {
     tab: "pair",
-    pair: { query: "", rows: [], total: 0, sel: new Set(), anchor: null, loading: false, role: "result" },
-    res: { query: "", sort: "count", ghosts: false, list: [], id: null, detail: null, pairQuery: "", sel: new Map(), open: new Set(), first: true },
+    pair: { query: "", rows: [], total: 0, sel: new Set(), anchor: null, loading: false, role: "result", sort: UI.Sort.state() },
+    res: { gsort: UI.Sort.state(), query: "", sort: "count", ghosts: false, list: [], id: null, detail: null, pairQuery: "", sel: new Map(), open: new Set(), first: true },
   };
   const refs = {};
   const api_ = () => window.pywebview.api;
@@ -76,7 +76,7 @@ const Fusions = (() => {
   async function loadPairs(reset) {
     const P = S.pair;
     if (reset) { P.rows = []; P.anchor = null; }
-    const r = await api_().fusions_pairs(P.query, 0, 200);
+    const r = await api_().fusions_pairs(P.query, 0, 200, P.sort.key || "", P.sort.dir || 1);
     P.rows = r.rows; P.total = r.total;
     const keys = new Set(P.rows.map(x => key(x.a, x.b)));
     P.sel = new Set([...P.sel].filter(k => keys.has(k)));
@@ -87,7 +87,7 @@ const Fusions = (() => {
     const P = S.pair;
     if (P.loading || P.rows.length >= P.total) return;
     P.loading = true;
-    const r = await api_().fusions_pairs(P.query, P.rows.length, 200);
+    const r = await api_().fusions_pairs(P.query, P.rows.length, 200, P.sort.key || "", P.sort.dir || 1);
     P.rows = P.rows.concat(r.rows);
     for (const x of r.rows) refs.pairBody.append(pairRow(x, P.rows.length));
     P.loading = false;
@@ -101,6 +101,8 @@ const Fusions = (() => {
     return tr;
   }
 
+  /* A lista é paginada no servidor: a ordenação por coluna vale para TODA a lista (o servidor ordena e a página 1 é recarregada). */
+  const pairTh = (label, key) => UI.Sort.th(t(label), key, S.pair.sort, (n) => { S.pair.sort = n; loadPairs(true); });
   function drawPairList() {
     const P = S.pair;
     if (!P.rows.length) {
@@ -111,7 +113,7 @@ const Fusions = (() => {
     }
     refs.pairBody = el("tbody", {}, P.rows.map(pairRow));
     const table = el("table", { class: "table compact", tabindex: "0" },
-      el("thead", {}, el("tr", {}, [el("th", {}, t("ui.fusions.col_a")), el("th", {}, t("ui.fusions.col_b")), el("th", {}, "➔"), el("th", {}, t("ui.fusions.col_result"))])), refs.pairBody);
+      el("thead", {}, el("tr", {}, [pairTh("ui.fusions.col_a", "a"), pairTh("ui.fusions.col_b", "b"), el("th", {}, "➔"), pairTh("ui.fusions.col_result", "result")])), refs.pairBody);
     table.addEventListener("click", onPairClick);
     table.addEventListener("keydown", onPairKey);
     refs.pairList.replaceChildren(table);
@@ -220,7 +222,13 @@ const Fusions = (() => {
       ch: UI.button(t("ui.fusions.change"), { kind: "secondary", disabled: !R.sel.size, onclick: () => changeDialog() }),
       del: UI.button(t("ui.fusions.delete_short"), { kind: "secondary", disabled: !R.sel.size, onclick: () => deleteDialog() }),
     };
-    const groups = d.groups.length ? el("div", { class: "groups" }, d.groups.map(g => groupEl(g, d))) : UI.empty(t("ui.fusions.empty_title"), t("ui.fusions.empty_desc"), "", null);
+    const gs = R.gsort;                                   // ordenação só visual: grupos por Material A / nº de pares; itens por Material B
+    const gList = UI.Sort.apply(d.groups, gs.key === "b" ? UI.Sort.state() : gs, { a: g => g.name, count: g => g.count });
+    const gHead = el("div", { class: "groups-sort", role: "group", "aria-label": t("ui.fusions.group_sort") },
+      UI.Sort.button(t("ui.fusions.col_a"), "a", gs, (n) => { R.gsort = n; drawResultDetail(); }),
+      UI.Sort.button(t("ui.fusions.col_b"), "b", gs, (n) => { R.gsort = n; drawResultDetail(); }),
+      UI.Sort.button(t("ui.fusions.group_count"), "count", gs, (n) => { R.gsort = n; drawResultDetail(); }));
+    const groups = d.groups.length ? el("div", { class: "groups" }, gHead, gList.map(g => groupEl(g, d))) : UI.empty(t("ui.fusions.empty_title"), t("ui.fusions.empty_desc"), "", null);
     refs.resDetail.replaceChildren(head, el("div", { class: "toolbar" }, search, refs.resBtns.nw, refs.resBtns.ch, refs.resBtns.del), el("div", { class: "panel-scroll" }, groups));
   }
   function groupEl(g, d) {
@@ -229,7 +237,8 @@ const Fusions = (() => {
     const hd = el("button", { class: "group-head", type: "button", "aria-expanded": String(open), onclick: () => { if (R.open.has(g.a)) R.open.delete(g.a); else R.open.add(g.a); drawResultDetail(); } },
       svg(UI.icons.tri, "tri"), el("span", { class: "grow" }, "#" + pad3(g.a) + " " + g.name), el("span", { class: "cnt" }, plural(g.count, "ui.fusions.pairs_one", "ui.fusions.pairs_other")));
     frag.append(hd);
-    if (open) for (const it of g.items) {
+    const items = R.gsort.key === "b" ? UI.Sort.apply(g.items, R.gsort, { b: x => x.name_b }) : g.items;
+    if (open) for (const it of items) {
       const k = key(it.a, it.b);
       const cb = UI.checkbox("#" + pad3(it.b) + " " + it.name_b, { checked: R.sel.has(k), onchange: (v) => {
         if (v) R.sel.set(k, { a: it.a, b: it.b, name_a: g.name, name_b: it.name_b, result: d.id, name_r: d.name }); else R.sel.delete(k);

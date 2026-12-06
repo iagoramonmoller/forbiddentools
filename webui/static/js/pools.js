@@ -11,8 +11,14 @@ const Pool = {
     return UI.tag(t(p.ok ? "ui.pool.sum_ok" : "ui.pool.sum_bad", { sum: p.sum, target: p.target }), p.ok ? "accent" : "warn");
   },
   /* Tabla Carta / Tipo / Peso / Probabilidad. opts: {sel, onSelect(id), edit:{value, invalid, oninput, onenter}}. */
-  table(rows, opts) {
+  sorts: {},
+  table(raw, opts) {
     const edit = opts.edit;
+    /* Ordenação por coluna (só visual): o estado vive por tela (opts.sortKey) e sobrevive a redesenhos; seleção, edição e setas seguem a ordem exibida. */
+    const sortKey = opts.sortKey || "pool";
+    const st = Pool.sorts[sortKey] || (Pool.sorts[sortKey] = UI.Sort.state());
+    const rows = UI.Sort.apply(raw, st, { card: r => r.name, type: r => typeName(r.type_id), weight: r => Number(r.weight), pct: r => Number(r.pct) });
+    const onSort = (n) => { Pool.sorts[sortKey] = n; wrap.replaceWith(Pool.table(raw, opts)); };
     const body = el("tbody", {}, rows.map(r => {
       const selected = r.id === opts.sel;
       let weightCell = fmt(r.weight);
@@ -28,7 +34,8 @@ const Pool = {
         el("td", { class: "num" }, weightCell), el("td", { class: "num" }, selected && edit ? Pool.pct(edit.pctNow != null ? edit.pctNow : r.pct) : Pool.pct(r.pct)));
     }));
     const table = el("table", { class: "table pool-table", tabindex: "0" },
-      el("thead", {}, el("tr", {}, el("th", {}, t("ui.pool.col_card")), el("th", {}, t("ui.pool.col_type")), el("th", { class: "num" }, t("ui.pool.col_weight")), el("th", { class: "num" }, t("ui.pool.col_prob")))), body);
+      el("thead", {}, el("tr", {}, UI.Sort.th(t("ui.pool.col_card"), "card", st, onSort), UI.Sort.th(t("ui.pool.col_type"), "type", st, onSort),
+        UI.Sort.th(t("ui.pool.col_weight"), "weight", st, onSort, { cls: "num" }), UI.Sort.th(t("ui.pool.col_prob"), "pct", st, onSort, { cls: "num" }))), body);
     table.addEventListener("click", (e) => { const tr = e.target.closest("tr[data-id]"); if (tr) opts.onSelect(Number(tr.dataset.id)); });
     table.addEventListener("keydown", (e) => {
       if (e.target.tagName === "INPUT" || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
@@ -36,7 +43,8 @@ const Pool = {
       const i = rows.findIndex(r => r.id === opts.sel), j = Math.max(0, Math.min(rows.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
       if (rows[j]) opts.onSelect(rows[j].id);
     });
-    return el("div", { class: "table-wrap pool-wrap" }, table);
+    const wrap = el("div", { class: "table-wrap pool-wrap" }, table);
+    return wrap;
   },
   empty(onclear) {
     return UI.empty(t("ui.pool.empty_title"), t("ui.pool.empty_desc"), t("ui.pool.empty_clear"), onclear);
@@ -109,7 +117,7 @@ function duelistPanel(onPick, onSearch, query) {
 
 /* ================================================================ Oponentes */
 const Opponents = (() => {
-  const S = { did: 1, dq: "", q: "", tab: "deck", list: [], pool: null, sel: null, edit: null, cpu: null, name: "" };
+  const S = { cpuSort: UI.Sort.state(), did: 1, dq: "", q: "", tab: "deck", list: [], pool: null, sel: null, edit: null, cpu: null, name: "" };
   const refs = {};
 
   function headerActions() {
@@ -190,7 +198,7 @@ const Opponents = (() => {
       const r = current();
       const edit = S.edit && r ? { value: S.edit.value, invalid: S.edit.value !== "" && !/^\d+$/.test(S.edit.value.trim()), pctNow: /^\d+$/.test(S.edit.value.trim()) ? Math.min(2048, Number(S.edit.value)) / 20.48 : null,
         oninput: (v) => { S.edit.value = v; const q = pending(); refs.apply.disabled = !q.valid; }, onenter: applyWeight } : null;
-      kids.push(el("div", { class: "panel-scroll" }, Pool.table(S.pool.rows, { sel: S.sel, onSelect: selectRow, edit: S.edit ? edit : null })));
+      kids.push(el("div", { class: "panel-scroll" }, Pool.table(S.pool.rows, { sortKey: "opponents", sel: S.sel, onSelect: selectRow, edit: S.edit ? edit : null })));
       refs.body = kids[kids.length - 1];
     }
     return el("div", { class: "pool-body" }, kids);
@@ -204,9 +212,12 @@ const Opponents = (() => {
 
   function cpuBody() {
     const c = S.cpu || { rows: [], count: 0, shown: 0 };
-    const rows = c.rows.map(r => el("tr", {}, el("td", {}, "#" + pad3(r.a) + " " + r.name_a), el("td", {}, "#" + pad3(r.b) + " " + r.name_b), el("td", {}, "#" + pad3(r.result) + " " + r.name_r)));
+    const cs = S.cpuSort;
+    const sorted = UI.Sort.apply(c.rows, cs, { a: r => r.name_a, b: r => r.name_b, result: r => r.name_r });
+    const onSort = (n) => { S.cpuSort = n; drawRight(); };
+    const rows = sorted.map(r => el("tr", {}, el("td", {}, "#" + pad3(r.a) + " " + r.name_a), el("td", {}, "#" + pad3(r.b) + " " + r.name_b), el("td", {}, "#" + pad3(r.result) + " " + r.name_r)));
     const table = el("table", { class: "table pool-table" },
-      el("thead", {}, el("tr", {}, el("th", {}, t("ui.fusions.col_a")), el("th", {}, t("ui.fusions.col_b")), el("th", {}, t("ui.fusions.col_result")))), el("tbody", {}, rows));
+      el("thead", {}, el("tr", {}, UI.Sort.th(t("ui.fusions.col_a"), "a", cs, onSort), UI.Sort.th(t("ui.fusions.col_b"), "b", cs, onSort), UI.Sort.th(t("ui.fusions.col_result"), "result", cs, onSort))), el("tbody", {}, rows));
     const kids = [el("div", { class: "panel-scroll" }, c.rows.length ? el("div", { class: "table-wrap pool-wrap" }, table) : el("div", { class: "muted", style: "padding:16px" }, t("ui.opponents.cpu_none")))];
     if (c.count > c.shown) kids.push(el("div", { class: "muted foot-note" }, t("ui.opponents.cpu_shown", { shown: fmt(c.shown), n: fmt(c.count) })));
     return el("div", { class: "pool-body" }, kids);
@@ -310,7 +321,7 @@ const Starter = (() => {
     const kids = [head, bar];
     if (!S.data.rows.length) kids.push(el("div", { class: "panel-scroll" }, Pool.empty(async () => { S.q = ""; await loadPool(); })));
     else {
-      refs.body = el("div", { class: "panel-scroll" }, Pool.table(S.data.rows, { sel: S.sel, onSelect: (id) => { S.sel = id; drawRight(); } }));
+      refs.body = el("div", { class: "panel-scroll" }, Pool.table(S.data.rows, { sortKey: "starter", sel: S.sel, onSelect: (id) => { S.sel = id; drawRight(); } }));
       kids.push(refs.body);
     }
     refs.right.replaceChildren(...kids);

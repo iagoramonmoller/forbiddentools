@@ -1305,5 +1305,7 @@
   "ui.preview.cat_art": "Artwork",
   "ui.preview.head_art": "Cards with own artwork",
   "ui.preview.change_art_new": "Own artwork",
-  "ui.preview.change_art_removed": "Artwork restored to the original"
+  "ui.preview.change_art_removed": "Artwork restored to the original",
+  "ui.fusions.group_sort": "Sort the groups",
+  "ui.fusions.group_count": "Pairs"
 }
