@@ -275,6 +275,7 @@ ul.plain.small { font-size: 12px; }
 
 /* ---------- Motor, Zona de perigo, Preferências, Tela inicial, Prévia, Registro ---------- */
 .screen.wide .card { max-width: none; }
+.screen.wide > .banner { max-width: none; }
 .screen.wide .stack { gap: 14px; }
 .screen.wide .stack > .card, .screen.wide .card + .card { margin: 0; }
 .card h2 { margin: 0 0 12px; font-size: 16px; font-weight: 700; }

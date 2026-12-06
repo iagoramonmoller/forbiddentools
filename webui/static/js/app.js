@@ -88,7 +88,7 @@ function renderFooter() {
     title: langName(l), onclick: () => setLanguage(l) }, el("img", { class: "flag", src: "img/flags/" + l + ".svg", alt: "" }), l.toUpperCase())));
 }
 
-const WIDE = ["engine", "title", "danger", "preferences"];
+const WIDE = ["project", "engine", "title", "danger", "preferences"];
 const PANEL_SCREENS = ["cards", "fusions", "opponents", "drops", "starter", "preview", "log"];
 
 function renderScreen() {
