@@ -349,6 +349,9 @@ ul.plain.small { font-size: 12px; }
 .theme-swatch .dot { width: 16px; height: 16px; border-radius: 50%; }
 .panels.preview-grid { grid-template-columns: 259px minmax(0, 1fr); }
 .panels.preview-grid.single { grid-template-columns: minmax(0, 1fr); }
+/* «.screen .card» limita a 760px (telas de formulário); na Prévia os cartões da direita e o estado vazio ocupam toda a coluna. */
+.panels.preview-grid .side-col > .card, .panels.preview-grid .empty-card { max-width: none; }
+.panels.preview-grid .side-col { min-width: 0; }
 .cat-list { display: grid; gap: 2px; }
 .cat-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 10px; background: none; border: 0; border-radius: 8px; text-align: left; font-size: 13px; font-weight: 500; }
 .cat-item:hover { background: var(--soft); }
