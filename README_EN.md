@@ -103,7 +103,8 @@ This project is a fork of [ZeuskaF/ygo-fm-rom-suite](https://github.com/ZeuskaF/
 10. **Core compatibility audit:** validation that blocks invalid exports, rewritten drop engine (multiplier 1 to 100), changed-bytes report and description limit.
 11. **Fixes:** the real state is shown when saving a drop, the drop multiplier has a safe fallback value, and others listed in [CHANGELOG.md](CHANGELOG.md).
 12. **Removed:** the two-ISO merge (`core/merger.py`), the command line, the "AI Difficulty/Aggressiveness" field and the starting deck's "+48 weight" button. The per-section "Import from mod…" was replaced by selective import in Project.
-13. **Old Tk interface kept in `legacy/`**, for reference only until 1.0.
+13. **Drops: “All” table and “Match to deck”.** The “All” tab lists every drop of the duelist (union of the three pools) in one table with a weight per category, direct cell editing, live sums (2048) and undo; “Match to deck…” replaces the chosen categories with the cards of the opponent's deck, with equal weight (each duelist uses their own deck in the “all 39” mode), with a preview and undo.
+14. **Old Tk interface kept in `legacy/`**, for reference only until 1.0.
 
 ## Credits and licenses
 

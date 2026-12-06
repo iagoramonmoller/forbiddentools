@@ -103,7 +103,8 @@ Este projeto é um fork de [ZeuskaF/ygo-fm-rom-suite](https://github.com/ZeuskaF
 10. **Auditoria de compatibilidade do núcleo:** validação que bloqueia exportações inválidas, motor de drops reescrito (multiplicador de 1 a 100), relatório de bytes alterados e limite das descrições.
 11. **Correções:** o estado real ao salvar um drop é mostrado na confirmação, o multiplicador de drops tem valor de reserva seguro, e outras listadas em [CHANGELOG.md](CHANGELOG.md).
 12. **Removidos:** a mesclagem de duas ISOs (`core/merger.py`), a linha de comando, o campo «Dificuldade/Agressividade IA» e o botão «+48 peso» do baralho inicial. A importação por seção de «Importar de mod…» foi trocada pela importação seletiva em Projeto.
-13. **Interface Tk antiga mantida em `legacy/`**, apenas como referência até o 1.0.
+13. **Drops: tabela «Todos» e «Igualar ao baralho».** A aba «Todos» lista todos os drops do duelista (união dos três pools) numa tabela com um peso por categoria, edição direta das células, somas ao vivo (2048) e desfazer; «Igualar ao baralho…» substitui as categorias escolhidas pelas cartas do baralho do oponente, com peso igual (cada duelista usa o próprio baralho no modo «todos os 39»), com prévia e desfazer.
+14. **Interface Tk antiga mantida em `legacy/`**, apenas como referência até o 1.0.
 
 ## Créditos e licenças
 
