@@ -455,7 +455,7 @@
   "ui.project.files.needs_iso": "Carregue a ISO original para abrir ou salvar projetos.",
   "ui.project.tools.title": "Ferramentas",
   "ui.project.tools.extract": "Extrair projeto de uma ISO de mod…",
-  "ui.project.tools.extract_desc": "Função separada de «Abrir projeto»: cria um .fmproj comparando a ISO de um mod com a Vanilla, sem usar o mod como base.",
+  "ui.project.tools.extract_desc": "Função separada de «Abrir projeto»: cria um .fmproj comparando a ISO de um mod com a Vanilla; o mod não é carregado.",
   "ui.project.generate.title": "Gerar nova ROM",
   "ui.project.generate.hint_disabled": "Carregue a ISO original para habilitar a geração",
   "ui.project.generate.hint_ready": "Grava uma ISO nova com as suas edições.",
