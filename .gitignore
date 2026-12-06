@@ -1,71 +1,44 @@
-# Byte-compiled / optimized / DLL files
+# =====================================================================
+# Forbidden Tools — o que fica só no seu computador (não vai para o GitHub)
+# Versionado: core/ services/ webui/ patcher/ locales/ legacy/ assets/ docs/ (vivos),
+#             FM_Suite.spec, FM_Patcher.spec, requirements*.txt, tools/build_exe.ps1, tools/make_ico.py
+# =====================================================================
+
+# ---------------------------------------------------------------- Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
-
-# C extensions
-*.obj
-*.o
-*.a
-*.lib
 *.pyd
-
-# Distribution / packaging
 .Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
 *.egg-info/
-.installed.cfg
 *.egg
+.eggs/
 MANIFEST
+.python-version
 
-# PyInstaller (el .spec de la nueva interfaz SÍ se versiona; dist/ y build/ ya están ignorados arriba)
+# ---------------------------------------------------------------- Ambientes virtuais e segredos locais
+.env
+.venv/
+venv/
+env/
+ENV/
+
+# ---------------------------------------------------------------- Build / PyInstaller (os .spec SÃO versionados)
+build/
+dist/
+dist_onefile/
+build_onefile/
 *.manifest
 *.spec
 !FM_Suite.spec
 !FM_Patcher.spec
+*.zip
+*.exe
+*.7z
+Forbidden Tools (exe)/
 
-# Installer logs
-pip-log.txt
-pip-delete-this-directory.txt
-
-# Unit test / coverage reports
-htmlcov/
-.tox/
-.nox/
-.coverage
-.coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-*.py,cover
-.hypothesis/
-.pytest_cache/
-cover/
-
-# Environments
-.env
-.venv
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
-
-# IDE and Editor configurations
+# ---------------------------------------------------------------- IDE / editor / agente
 .vscode/
 .idea/
 *.sublime-project
@@ -73,15 +46,16 @@ venv.bak/
 *.swp
 *.swo
 *~
+.claude/
 
-# Operating System files
+# ---------------------------------------------------------------- Sistema operacional
 .DS_Store
 Thumbs.db
 ehthumbs.db
 [Dd]esktop.ini
 $RECYCLE.BIN/
 
-# Game ROMs and disc images (PS1 / ISO / BIN / CUE)
+# ---------------------------------------------------------------- Jogo, ROMs e imagens de disco (NUNCA versionar)
 *.iso
 *.bin
 *.cue
@@ -93,13 +67,47 @@ $RECYCLE.BIN/
 *.ecm
 *.pbp
 *.chd
+*.sav
+*.bak
+savestate*
+dump_ram*
+dump_vram*
 
-# Local scratch and debug files
+# ---------------------------------------------------------------- Saídas locais, capturas e projetos de teste
+*.log
+debug_*.log
 scratch_*.py
 scratch/
 test_output/
 output/
-debug_*.log
-*.log
-dist_onefile/
-build_onefile/
+capturas/
+cap[0-9]*/
+*.fmproj
+*.bps
+*_patch/
+.fm_tmp_*
+*.tmp
+
+# ---------------------------------------------------------------- Testes, caches e verificação (rodam só localmente)
+# Os testes e os dumps de referência usam dados da Vanilla e caminhos do seu computador.
+tests/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.hypothesis/
+coverage.xml
+nosetests.xml
+# tools/: só o build do executável e o gerador do ícone vão para o GitHub
+tools/*
+!tools/build_exe.ps1
+!tools/make_ico.py
+
+# ---------------------------------------------------------------- Documentos de processo (memória do refactor)
+docs/REFACTOR_GUI_PLAN.md
+docs/CORE_CANCELAR.md
+docs/GERACAO_MENSAGENS_NAO_MAPEADAS.md
+docs/I18N_REVISAO.md
+docs/BUG_BARALHO_INICIAL_NORMALIZACAO.md
