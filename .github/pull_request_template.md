@@ -11,7 +11,7 @@ Provide a brief explanation of the changes introduced by this pull request.
 
 ## Verification & Testing / Pruebas Realizadas
 Please describe the tests that you ran to verify your changes:
-- [ ] Ran `python -m pytest -v` (All 53+ tests passing)
+- [ ] Opened the app (`python -m webui`) and generated an image after the change
 - [ ] Tested in emulator (DuckStation / ePSXe / RetroArch)
 - [ ] Tested on actual hardware (optional)
 

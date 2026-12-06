@@ -2,7 +2,7 @@
 
 Guarda el progreso de edición **sin compilar** una ROM y permite reaplicarlo sobre una Vanilla limpia (por ejemplo
 para cambiar de motor o recomenzar sin heredar nada de una compilación anterior). Código: `core/project.py`;
-botones de la GUI: `ui/project_actions.py`.
+botones de la GUI: `legacy/ui/project_actions.py` (interface Tk legada).
 
 ## Formato (v1)
 Zip con `project.json` y `assets/*`. Todo es **relativo a la ISO Vanilla (SLUS-01411)** y por campo, nunca bytes:
