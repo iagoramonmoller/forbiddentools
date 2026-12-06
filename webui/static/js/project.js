@@ -242,8 +242,8 @@ Project.extractDialog = function (modPath) {
   const nameField = UI.field(t("ui.dialog.extract.project_name"), { id: "extract-name", value: state.name, oninput: (e) => { state.name = e.target.value; } });
   const li = (items) => el("ul", { class: "plain" }, items.map(x => el("li", {}, x)));
   const lists = el("div", { class: "twocol" },
-    el("div", {}, el("h3", {}, t("ui.dialog.extract.col_extracted")), li([t("ui.dialog.extract.yes_cards"), t("ui.dialog.extract.yes_fusions"), t("ui.dialog.extract.yes_pools"), t("ui.dialog.extract.yes_engine")])),
-    el("div", {}, el("h3", {}, t("ui.dialog.extract.col_not")), li([t("ui.dialog.extract.no_art"), t("ui.dialog.extract.no_title"), t("ui.dialog.extract.no_code")])));
+    el("div", {}, el("h3", {}, t("ui.dialog.extract.col_extracted")), li([t("ui.dialog.extract.yes_cards"), t("ui.dialog.extract.yes_fusions"), t("ui.dialog.extract.yes_pools"), t("ui.dialog.extract.yes_engine"), t("ui.dialog.extract.yes_title")])),
+    el("div", {}, el("h3", {}, t("ui.dialog.extract.col_not")), li([t("ui.dialog.extract.no_art"), t("ui.dialog.extract.no_code")])));
   box.append(ro("extract-mod", t("ui.dialog.extract.mod_iso"), "mod"));
   if (needVanilla) box.append(ro("extract-van", t("ui.dialog.extract.vanilla_iso"), "vanilla"));
   box.append(nameField, lists);

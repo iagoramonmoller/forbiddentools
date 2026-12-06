@@ -676,6 +676,7 @@ class ExtractReport:
     engine_state: str = ""
     unmapped: List[Dict[str, Any]] = field(default_factory=list)   # rangos de bytes sin función conocida en la suite
     warnings: List[str] = field(default_factory=list)
+    notes: List[Tuple[str, Dict[str, Any]]] = field(default_factory=list)   # avisos con código (la capa de servicios los traduce)
     complete: bool = True   # False si hay diferencias que el proyecto NO puede reproducir
 
 
@@ -748,6 +749,134 @@ def detect_engine_config(exe: bytes) -> Tuple[Dict[str, Any], str, List[str]]:
     return cfg, state, notes
 
 
+# ----------------------------------------------------------------------
+# Tela inicial: lectura inversa (logo y fondo) desde la SU.MRG / WA_MRG de la ISO de un mod
+# ----------------------------------------------------------------------
+
+@dataclass
+class TitleExtraction:
+    """Lo que se pudo reconstruir de la tela inicial de una ISO de mod (todo lo demás son avisos con código)."""
+    logo: Any = None                 # core.title_screen.Picture 320x240 RGBA, solo las 7 tiras del logo (None = igual a la Vanilla)
+    logo_write_wa: bool = False
+    background: Any = None           # core.title_screen.Picture 256x240 RGBA (None = igual a la Vanilla)
+    background_write_wa: bool = False
+    notes: List[Tuple[str, Dict[str, Any]]] = field(default_factory=list)
+    complete: bool = True
+    wa_handled: bool = False         # los rangos de WA_MRG de la tela inicial (8103..8151) están cubiertos por logo/fondo
+
+
+# Sectores de SU.MRG de la tela inicial que se comparan aparte: atlas 32..63 y tile del fondo 80..95 (las CLUT 96..97 se comparan con máscara)
+_SU_TITLE_SECTORS = set(range(32, 64)) | set(range(80, 96))
+_WA_TITLE_FIRST, _WA_TITLE_LAST = 8103, 8151
+
+
+def _su_sector_diff(a: bytes, b: bytes, ignore: Optional[List[Tuple[int, int]]] = None) -> List[int]:
+    """Sectores de 2048 B donde `a` y `b` difieren, sin contar los rangos de bytes `ignore`."""
+    if len(a) != len(b):
+        return list(range(min(len(a), len(b)) // 2048, max(len(a), len(b)) // 2048 + 1))
+    out = []
+    for sec in range(len(a) // 2048):
+        x, y = bytearray(a[sec * 2048:(sec + 1) * 2048]), bytearray(b[sec * 2048:(sec + 1) * 2048])
+        if x == y:
+            continue
+        for lo, hi in (ignore or []):
+            lo2, hi2 = max(lo - sec * 2048, 0), min(hi - sec * 2048, 2048)
+            if lo2 < hi2:
+                x[lo2:hi2] = b"\0" * (hi2 - lo2)
+                y[lo2:hi2] = b"\0" * (hi2 - lo2)
+        if x != y:
+            out.append(sec)
+    return out
+
+
+def extract_title_screen(van_su: bytes, van_wa: bytes, mod_su: bytes, mod_wa: bytes) -> TitleExtraction:
+    """Lee la tela inicial del mod y la compara con la Vanilla. Solo devuelve imagen si DIFIERE de la Vanilla.
+
+    La imagen es RECONSTRUIDA a partir del disco (la imagen de origen del usuario no se puede recuperar): para el logo, las
+    7 tiras en RGBA (transparente donde la CLUT vale 0x0000); para el fondo, los 256x240 píxeles del tile con la CLUT 244.
+    Reconvertirlas con el conversor actual da los mismos colores píxel a píxel (no necesariamente los mismos bytes: el
+    orden de la paleta cambia). Una SU.MRG sin el layout retail se rechaza con un aviso, no se lee nada.
+    """
+    from core import title_screen as T
+    from core import title_background as TB
+
+    ex = TitleExtraction()
+    if mod_su == van_su and mod_wa[_WA_TITLE_FIRST * 2048:(_WA_TITLE_LAST + 1) * 2048] == van_wa[_WA_TITLE_FIRST * 2048:(_WA_TITLE_LAST + 1) * 2048]:
+        return ex
+    try:
+        T._checked_su(mod_su)
+        parts = T.read_layout(mod_su)
+        mod_tile, mod_pal244 = TB.read_background_layout(mod_su)
+    except ValueError:
+        ex.notes.append(("extract.title_layout_invalid", {}))
+        ex.complete = False
+        return ex
+    van_tile, van_pal244 = TB.read_background_layout(van_su)
+    lp = T.logo_parts(parts)
+    a_mod, a_van = T.read_atlas(mod_su, T.SU_ATLAS_LEFT, T.SU_ATLAS_RIGHT), T.read_atlas(van_su, T.SU_ATLAS_LEFT, T.SU_ATLAS_RIGHT)
+    pal241_mod = T.read_clut(mod_su, T.clut_offset_su(T.CLUT_LOGO))
+    pal241_van = T.read_clut(van_su, T.clut_offset_su(T.CLUT_LOGO))
+
+    def logo_rect_offsets():
+        for p in lp:
+            for j in range(p.h):
+                base = (p.v + j) * T.ATLAS_W + p.u
+                yield p, j, base
+
+    def atlas_logo(a: bytes) -> bytes:
+        return b"".join(bytes(a[base:base + p.w]) for p, _j, base in logo_rect_offsets())
+
+    logo_changed = atlas_logo(a_mod) != atlas_logo(a_van) or pal241_mod != pal241_van
+    bg_changed = mod_tile[:TB.VIS_H * (TB.TILE_W // 2)] != van_tile[:TB.VIS_H * (TB.TILE_W // 2)] or mod_pal244 != van_pal244
+
+    if logo_changed:
+        px = [(0, 0, 0, 0)] * (T.SCREEN_W * T.SCREEN_H)
+        for p in lp:
+            for j in range(p.h):
+                for i in range(p.w):
+                    c = pal241_mod[a_mod[(p.v + j) * T.ATLAS_W + p.u + i]]
+                    if c:
+                        px[(p.y + j) * T.SCREEN_W + p.x + i] = (*T.c555_to_rgb(c), 255)
+        ex.logo = T.Picture(T.SCREEN_W, T.SCREEN_H, px)
+        wa_atlas = T.read_atlas(mod_wa, T.WA_ATLAS_LEFT, T.WA_ATLAS_RIGHT)
+        wa_van = T.read_atlas(van_wa, T.WA_ATLAS_LEFT, T.WA_ATLAS_RIGHT)
+        ex.logo_write_wa = atlas_logo(wa_atlas) == atlas_logo(a_mod) and atlas_logo(wa_atlas) != atlas_logo(wa_van)
+    if bg_changed:
+        idx = TB.unpack_indices(mod_tile)
+        px = [(0, 0, 0, 0) if (k == 0 and mod_pal244[0] == 0) else (*T.c555_to_rgb(mod_pal244[k]), 255) for k in idx]
+        ex.background = T.Picture(TB.TILE_W, TB.VIS_H, px)
+        rows = TB.VIS_H * (TB.TILE_W // 2)
+        wa_tile = bytes(mod_wa[TB.WA_TILE_SECTOR * 2048:TB.WA_TILE_SECTOR * 2048 + rows])
+        off = TB.WA_CLUT_SECTOR * 2048 + TB.WA_CLUT_OFFSET
+        wa_pal = T.read_clut(mod_wa, off, TB.N_COLOURS)
+        van_wa_tile = bytes(van_wa[TB.WA_TILE_SECTOR * 2048:TB.WA_TILE_SECTOR * 2048 + rows])
+        ex.background_write_wa = wa_tile == bytes(mod_tile[:rows]) and wa_pal == mod_pal244 and wa_tile != van_wa_tile
+
+    # Lo que la suite no sabe reconstruir: PUSH START / (c) y sus CLUT, las otras CLUT, sectores de SU fuera de la tela inicial,
+    # y copias en WA_MRG que no coinciden con lo extraído.
+    keep = [(T.clut_offset_su(T.CLUT_LOGO), T.clut_offset_su(T.CLUT_LOGO) + 512),
+            (T.clut_offset_su(T.CLUT_BG), T.clut_offset_su(T.CLUT_BG) + 2 * TB.N_COLOURS)]
+    other = _su_sector_diff(van_su, mod_su, keep)
+    leftovers = [s for s in other if s not in _SU_TITLE_SECTORS]
+    logo_px = {(p.v + j) * T.ATLAS_W + p.u + i for p in lp for j in range(p.h) for i in range(p.w)}
+    atlas_other = any(a_mod[o] != a_van[o] for o in range(len(a_mod)) if o not in logo_px)
+    tile_other = mod_tile[TB.VIS_H * (TB.TILE_W // 2):] != van_tile[TB.VIS_H * (TB.TILE_W // 2):]
+    if leftovers or atlas_other or tile_other:
+        ex.notes.append(("extract.title_other_changed", {}))
+        ex.complete = False
+    wa_diff = _su_sector_diff(van_wa[_WA_TITLE_FIRST * 2048:(_WA_TITLE_LAST + 1) * 2048], mod_wa[_WA_TITLE_FIRST * 2048:(_WA_TITLE_LAST + 1) * 2048])
+    if wa_diff:
+        covered = ex.logo_write_wa or ex.background_write_wa
+        if not covered:
+            ex.notes.append(("extract.title_wa_other", {}))
+            ex.complete = False
+        else:
+            ex.wa_handled = True
+    if logo_changed or bg_changed:
+        ex.notes.append(("extract.title_rebuilt", {}))
+    return ex
+
+
 def extract_project(mod_path: str, vanilla_path: str, name: str = "") -> Tuple[Project, ExtractReport]:
     """
     Compara `mod_path` con la Vanilla y arma un proyecto con todo lo que la suite sabe editar. El informe
@@ -766,16 +895,26 @@ def extract_project(mod_path: str, vanilla_path: str, name: str = "") -> Tuple[P
     rep.warnings.extend(warns)
     rep.warnings.extend(notes)
 
+    title = extract_title_screen(vsu, vwa, msu, mwa) if (vsu and msu) else TitleExtraction()
+    if title.logo is not None:
+        project.assets["assets/title.png"] = picture_to_png(title.logo)
+        project.data["title"] = {"asset": "assets/title.png", "dither": False, "write_wa": bool(title.logo_write_wa)}
+    if title.background is not None:
+        project.assets["assets/title_bg.png"] = picture_to_png(title.background)
+        project.data["title_background"] = {"asset": "assets/title_bg.png", "dither": False, "prebrighten": 0.0, "seamless": 0,
+                                            "write_wa": bool(title.background_write_wa)}
+    rep.notes.extend(title.notes)
+    if not title.complete:
+        rep.complete = False
+    wa_title = (title.wa_handled, 8103 * 2048, 8152 * 2048)
     for row in compare_images(vexe, mexe, vwa, mwa):
         if row["owner"] == UNKNOWN:
+            if wa_title[0] and row["file"] == "WA_MRG" and wa_title[1] <= row["start"] and row["end"] <= wa_title[2]:
+                continue   # esos bytes son la copia de la tela inicial en WA_MRG, ya cubierta por el logo/fondo extraído
             rep.unmapped.append({k: row[k] for k in ("file", "start", "end", "size", "note")})
         elif row["owner"] == "arte de cartas":
             rep.warnings.append("El arte de cartas del disco difiere de la Vanilla; la extracción de arte desde la "
                                 "ISO no está implementada, no se guarda.")
-    if vsu != msu:
-        rep.warnings.append("SU.MRG (tela inicial) difiere de la Vanilla; la extracción de la tela inicial desde la "
-                            "ISO no está implementada, no se guarda.")
-        rep.complete = False
     if rep.unmapped:
         total = sum(r["size"] for r in rep.unmapped)
         rep.warnings.append(f"{len(rep.unmapped)} rango(s) de bytes ({total} bytes) sin función conocida en la suite "

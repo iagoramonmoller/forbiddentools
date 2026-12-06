@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, List, Optional
 from core import project as P
 from services import restore as restore_svc
 from services import vanilla
-from services.i18n import t
+from services.i18n import msg, t
 from services.session import SuiteSession
 
 Progress = Optional[Callable[[str, int, int], None]]   # (etapa, n, total)
@@ -319,7 +319,7 @@ class ProjectFlow:
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "motivo": "read_error", "error": str(exc), "quien": "mod"}
         return {"ok": True, "path": out, "summary": proj.summary(), "complete": rep.complete,
-                "warnings": list(rep.warnings), "unmapped": len(rep.unmapped),
+                "warnings": list(rep.warnings) + [str(msg(k, **prm)) for k, prm in rep.notes], "unmapped": len(rep.unmapped),
                 "unmapped_bytes": sum(r["size"] for r in rep.unmapped), "engine_state": rep.engine_state,
                 "mult": proj.engine["drop_multiplier"]}
 

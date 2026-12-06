@@ -506,8 +506,8 @@
   "ui.dialog.extract.yes_fusions": "Fusions added, removed and changed",
   "ui.dialog.extract.yes_pools": "Weights of the decks (Deck pool), drops and starting deck",
   "ui.dialog.extract.yes_engine": "Engine setup (drop multiplier and starchip bonus)",
+  "ui.dialog.extract.yes_title": "Title screen: logo and background (rebuilt from the disc)",
   "ui.dialog.extract.no_art": "Card artwork",
-  "ui.dialog.extract.no_title": "Title screen",
   "ui.dialog.extract.no_code": "AI code and other sections with no known function",
   "ui.dialog.extract.run": "Extract",
   "ui.dialog.extract.running": "Comparing with the Vanilla. This can take a minute or two.",
@@ -1285,5 +1285,9 @@
   "ui.starter.draws_head_one": "Draws {n} card per deck",
   "ui.starter.draws_head_other": "Draws {n} cards per deck",
   "ui.starter.total": "Starting deck: {parts} = {n} cards",
-  "ui.starter.total_bad": "{parts} = {n} cards: the game requires 40"
+  "ui.starter.total_bad": "{parts} = {n} cards: the game requires 40",
+  "extract.title_rebuilt": "The title screen was rebuilt from the disc; the original source image cannot be recovered.",
+  "extract.title_layout_invalid": "The mod ISO's SU.MRG does not have the retail title-screen layout: neither the logo nor the background was extracted.",
+  "extract.title_other_changed": "The mod's title screen changes parts the suite cannot rebuild (PUSH START, (c), other palettes or other SU.MRG areas); they are not in the project.",
+  "extract.title_wa_other": "The title-screen copy in WA_MRG (sectors 8103–8151) differs from the Vanilla in a way that does not match SU.MRG; it is not in the project."
 }

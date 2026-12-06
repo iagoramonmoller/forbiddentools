@@ -506,8 +506,8 @@
   "ui.dialog.extract.yes_fusions": "Fusões adicionadas, removidas e alteradas",
   "ui.dialog.extract.yes_pools": "Pesos dos baralhos (pool Deck), dos drops e do baralho inicial",
   "ui.dialog.extract.yes_engine": "Configuração do motor (multiplicador de drops e bônus de starchips)",
+  "ui.dialog.extract.yes_title": "Tela inicial: logo e fundo (reconstruídos a partir do disco)",
   "ui.dialog.extract.no_art": "Arte das cartas",
-  "ui.dialog.extract.no_title": "Tela inicial",
   "ui.dialog.extract.no_code": "Código de IA e outros trechos sem função conhecida",
   "ui.dialog.extract.run": "Extrair",
   "ui.dialog.extract.running": "Comparando com a Vanilla. Isso pode levar um ou dois minutos.",
@@ -1285,5 +1285,9 @@
   "ui.starter.draws_head_one": "Sorteia {n} carta por baralho",
   "ui.starter.draws_head_other": "Sorteia {n} cartas por baralho",
   "ui.starter.total": "Baralho inicial: {parts} = {n} cartas",
-  "ui.starter.total_bad": "{parts} = {n} cartas: o jogo exige 40"
+  "ui.starter.total_bad": "{parts} = {n} cartas: o jogo exige 40",
+  "extract.title_rebuilt": "A tela inicial foi reconstruída a partir do disco; a imagem de origem original não é recuperável.",
+  "extract.title_layout_invalid": "O SU.MRG da ISO do mod não tem o layout retail da tela inicial: nem o logo nem o fundo foram extraídos.",
+  "extract.title_other_changed": "A tela inicial do mod altera partes que a suíte não sabe reconstruir (PUSH START, (c), outras paletas ou outras áreas do SU.MRG); elas não entraram no projeto.",
+  "extract.title_wa_other": "A cópia da tela inicial no WA_MRG (setores 8103–8151) difere da Vanilla de um jeito que não coincide com o SU.MRG; ela não entrou no projeto."
 }
