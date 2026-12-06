@@ -32,10 +32,10 @@ MODULES_ALWAYS_OPEN = ("project", "preferences", "log")
 class Api:
     def __init__(self, session: Optional[SuiteSession] = None):
         self._session = session or SuiteSession()
-        self._flow = ProjectFlow(self._session)
+        self._title = title_svc.TitleState()
+        self._flow = ProjectFlow(self._session, title=self._title)
         self._window = None
         self._log_book = logbook.LogBook()
-        self._title = title_svc.TitleState()
         self._close_ok = False
         self._restore_undo: Optional[Dict[str, Any]] = None
         self._drops_undo: Optional[Dict[str, Any]] = None
@@ -183,6 +183,10 @@ class Api:
 
     def title_get(self) -> Dict[str, Any]:
         return self._title.summary()
+
+    def title_previews(self) -> Dict[str, Any]:
+        """Prévias já renderizadas (logo/fundo próprios) e a tela inicial da ISO carregada; a aba as pede ao abrir."""
+        return self._title.previews(self._iso())
 
     def title_choose_image(self) -> Optional[str]:
         return self._dialog("open", "image")

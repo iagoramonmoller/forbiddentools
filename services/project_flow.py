@@ -16,6 +16,7 @@ from services import restore as restore_svc
 from services import vanilla
 from services.i18n import msg, t
 from services.session import SuiteSession
+from services.title import TitleState
 
 Progress = Optional[Callable[[str, int, int], None]]   # (etapa, n, total)
 
@@ -99,8 +100,9 @@ def filter_project(proj: "P.Project", cats) -> "P.Project":
 
 
 class ProjectFlow:
-    def __init__(self, session: Optional[SuiteSession] = None):
+    def __init__(self, session: Optional[SuiteSession] = None, title: Optional[TitleState] = None):
         self.session = session or SuiteSession()
+        self.title = title if title is not None else TitleState()   # logo/fundo da tela inicial (a interface compartilha este objeto)
         self.signature: Optional[Dict[str, str]] = None   # firma de la Vanilla cargada
         self.project_path = ""
         self.mod_name = ""
@@ -122,7 +124,10 @@ class ProjectFlow:
                                field_spells_db=s.field_spells_db)
 
     def _token(self):
-        return (self._state(), engine_from_options(self.session), self.mod_name, self.mod_version)
+        t_ = self.title
+        return (self._state(), engine_from_options(self.session), self.mod_name, self.mod_version,
+                (t_.logo_name, t_.logo_dither, t_.logo_write_wa, id(t_.logo_picture)),
+                (t_.bg_name, t_.bg_prebrighten, t_.bg_seam, t_.bg_write_wa, id(t_.bg_spec)))
 
     def mark_clean(self) -> None:
         self._clean = self._token() if self.loaded() else None
@@ -192,8 +197,11 @@ class ProjectFlow:
         base_hash = {"slus_sha256": self.signature["slus"], "wa_mrg_sha256": self.signature["wa"]}
         name = self.mod_name or os.path.splitext(os.path.basename(path))[0]
         try:
+            ti = self.title
             proj, warns = P.build_project(self._van_state, self._state(), engine=engine_from_options(self.session),
-                                          base_hash=base_hash, name=name)
+                                          base_hash=base_hash, name=name,
+                                          title_picture=ti.logo_picture, title_dither=ti.logo_dither,
+                                          title_write_wa=ti.logo_write_wa, title_background=ti.bg_spec)
             if self.mod_version:
                 proj.data["mod_version"] = self.mod_version
             out = P.save_project(path, proj)
@@ -285,11 +293,28 @@ class ProjectFlow:
             self.mod_name = str(proj.data.get("name", "") or "")
             self.mod_version = str(proj.data.get("mod_version", "") or "")
             self.project_path = path
+        title_warnings = self._apply_title(rep)
         self._pending = None
         if not partial:
             self.mark_clean()
         return {"ok": True, "path": path, "partial": partial, "applied": dict(rep.applied), "conflicts": len(rep.conflicts),
-                "warnings": _clean_warnings(proj.warnings + rep.warnings), "export_errors": list(rep.export_errors)}
+                "warnings": _clean_warnings(proj.warnings + rep.warnings + title_warnings), "export_errors": list(rep.export_errors),
+                "title": self.title.summary()}
+
+    def _apply_title(self, rep: "P.ApplyReport") -> List[str]:
+        """Passa o logo/fundo do projeto ao estado da tela inicial (antes só ficavam no relatório e se perdiam).
+        Converte na hora para que a aba já mostre as prévias renderizadas; um erro vira aviso, nunca derruba a importação."""
+        warns: List[str] = []
+        iso = self.session.base_iso_path
+        if rep.title_picture is not None:
+            r = self.title.load_logo_from_project(iso, rep.title_picture, rep.title_dither, rep.title_write_wa)
+            if not r["ok"]:
+                warns.append(str(msg("project.title_load_failed", error=r["error"])))
+        if rep.title_background is not None:
+            r = self.title.load_background_from_project(iso, rep.title_background)
+            if not r["ok"]:
+                warns.append(str(msg("project.title_bg_load_failed", error=r["error"])))
+        return warns
 
     def discard_pending(self) -> None:
         self._pending = None

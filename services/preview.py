@@ -16,7 +16,7 @@ from services import engine as engine_svc
 from services.i18n import msg
 from services.session import SuiteSession
 
-CATEGORIES = ("cards", "fusions", "opponents", "drops", "starter", "engine", "title")
+CATEGORIES = ("cards", "fusions", "opponents", "drops", "starter", "art", "engine", "title")
 
 # Funciones que el diff_guard del núcleo nombra en español -> clave del catálogo (se busca por un «slug» ASCII).
 OWNER_KEYS = {
@@ -75,12 +75,14 @@ def categories(session: SuiteSession, title: Optional[Dict[str, Any]] = None) ->
         "opponents": c["duelist_deck_pools_changed"],
         "drops": c["drop_pools_changed"],
         "starter": c["starter_pools_changed"],
+        "art": c["custom_art_changed"],
     }
     badges = {k: str(v) for k, v in counts.items()}
     engine_b, title_b = _engine_badge(session), _title_badge(title or {})
-    out = [{"id": k, "count": counts[k], "badge": badges[k]} for k in ("cards", "fusions", "opponents", "drops", "starter")]
+    out = [{"id": k, "count": counts[k], "badge": badges[k]} for k in ("cards", "fusions", "opponents", "drops", "starter", "art")]
     out.append({"id": "engine", "count": 1 if engine_b else 0, "badge": engine_b})
-    out.append({"id": "title", "count": 1 if title_b else 0, "badge": title_b})
+    n_title = int(bool((title or {}).get("logo"))) + int(bool((title or {}).get("bg")))
+    out.append({"id": "title", "count": n_title, "badge": title_b})
     total = sum(x["count"] for x in out)
     return {"available": True, "total": total, "categories": out}
 
@@ -102,9 +104,13 @@ def rows(session: SuiteSession, category: str, title: Optional[Dict[str, Any]] =
         t = title or {}
         out = []
         if t.get("logo"):
-            out.append({"what": "logo", "file": t.get("logo_name", "")})
+            flags = ([str(msg("preview.title_flag_dither"))] if t.get("logo_dither") else []) +                     ([str(msg("preview.title_flag_wa"))] if t.get("logo_write_wa") else [])
+            out.append({"what": "logo", "file": t.get("logo_name", ""), "size": "320×240",
+                        "detail": ", ".join(flags) or str(msg("preview.title_flag_none"))})
         if t.get("bg"):
-            out.append({"what": "background", "file": t.get("bg_name", "")})
+            flags = ([str(msg("preview.title_flag_pre", value=t["bg_prebrighten"]))] if t.get("bg_prebrighten") else []) +                     ([str(msg("preview.title_flag_seam", value=t["bg_seam"]))] if t.get("bg_seam") else []) +                     ([str(msg("preview.title_flag_wa"))] if t.get("bg_write_wa") else [])
+            out.append({"what": "background", "file": t.get("bg_name", ""), "size": "256×240",
+                        "detail": ", ".join(flags) or str(msg("preview.title_flag_none"))})
         return {"category": category, "rows": out}
     diff = _diff(session)
     if diff is None:
@@ -134,6 +140,9 @@ def rows(session: SuiteSession, category: str, title: Optional[Dict[str, Any]] =
             for ch in d["changes"]:
                 out.append({"duelist": d["duelist"], "pool": d["pool"], "card": _card_label(ch), "change": ch["change"],
                             "from": ch["weight_from"], "to": ch["weight_to"]})
+    elif category == "art":
+        for ch in diff["custom_art"]:
+            out.append({"card": _card_label(ch), "change": "art_new" if ch["status"] == "injected" else "art_removed"})
     elif category == "starter":
         for p in diff["starter_deck"]:
             if "draws" in p:

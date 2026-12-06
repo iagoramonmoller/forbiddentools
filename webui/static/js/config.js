@@ -155,14 +155,15 @@ const PreviewScreen = (() => {
   const MAX_ROWS = 1000;
 
   const catLabel = () => ({ cards: t("ui.preview.cat_cards"), fusions: t("ui.preview.cat_fusions"), opponents: t("ui.preview.cat_opponents"),
-    drops: t("ui.preview.cat_drops"), starter: t("ui.preview.cat_starter"), engine: t("ui.preview.cat_engine"), title: t("ui.preview.cat_title") });
+    drops: t("ui.preview.cat_drops"), starter: t("ui.preview.cat_starter"), art: t("ui.preview.cat_art"), engine: t("ui.preview.cat_engine"), title: t("ui.preview.cat_title") });
   const headLabel = () => ({ cards: t("ui.preview.head_cards"), fusions: t("ui.preview.head_fusions"), opponents: t("ui.preview.head_opponents"),
-    drops: t("ui.preview.head_drops"), starter: t("ui.preview.head_starter"), engine: t("ui.preview.head_engine"), title: t("ui.preview.head_title") });
+    drops: t("ui.preview.head_drops"), starter: t("ui.preview.head_starter"), art: t("ui.preview.head_art"), engine: t("ui.preview.head_engine"), title: t("ui.preview.head_title") });
   const fieldLabel = () => ({ name: t("ui.preview.field_name"), atk: t("ui.preview.field_atk"), def: t("ui.preview.field_def"), type_id: t("ui.preview.field_type_id"),
     gs1: t("ui.preview.field_gs1"), gs2: t("ui.preview.field_gs2"), password: t("ui.preview.field_password"), star_cost: t("ui.preview.field_star_cost"),
     description: t("ui.preview.field_description"), new: t("ui.preview.field_new") });
   const changeLabel = () => ({ added: t("ui.preview.change_added"), removed: t("ui.preview.change_removed"), changed: t("ui.preview.change_changed"),
-    reweighted: t("ui.preview.change_reweighted"), draws: t("ui.preview.change_draws") });
+    reweighted: t("ui.preview.change_reweighted"), draws: t("ui.preview.change_draws"),
+    art_new: t("ui.preview.change_art_new"), art_removed: t("ui.preview.change_art_removed") });
   const whatLabel = () => ({ multiplier: t("ui.preview.what_multiplier"), logo: t("ui.preview.what_logo"), background: t("ui.preview.what_background") });
 
   const COLS = {
@@ -176,8 +177,10 @@ const PreviewScreen = (() => {
       { key: "change", label: t("ui.preview.col_change") }, { key: "from", label: t("ui.preview.col_from"), num: true }, { key: "to", label: t("ui.preview.col_to"), num: true }],
     starter: () => [{ key: "pool", label: t("ui.preview.col_pool") }, { key: "card", label: t("ui.preview.col_card") }, { key: "change", label: t("ui.preview.col_change") },
       { key: "from", label: t("ui.preview.col_from"), num: true }, { key: "to", label: t("ui.preview.col_to"), num: true }],
+    art: () => [{ key: "card", label: t("ui.preview.col_card") }, { key: "change", label: t("ui.preview.col_change") }],
     engine: () => [{ key: "what", label: t("ui.preview.col_what") }, { key: "from", label: t("ui.preview.col_from") }, { key: "to", label: t("ui.preview.col_to") }],
-    title: () => [{ key: "what", label: t("ui.preview.col_what") }, { key: "file", label: t("ui.preview.col_file") }],
+    title: () => [{ key: "what", label: t("ui.preview.col_what") }, { key: "file", label: t("ui.preview.col_file") },
+      { key: "size", label: t("ui.preview.col_size") }, { key: "detail", label: t("ui.preview.col_detail") }],
   };
   function cell(cat, r) {
     const o = Object.assign({}, r);
@@ -298,7 +301,7 @@ const PreviewScreen = (() => {
 
 /* ================================================================ Tela inicial */
 const TitleScreen = (() => {
-  const S = { sum: null, logo: null, bg: null, busyLogo: false, busyBg: false, fit: "stretch", dither: false, logoWa: false, pre: 0, seam: 0, bgWa: false,
+  const S = { sum: null, logo: null, bg: null, disc: null, busyLogo: false, busyBg: false, fit: "stretch", dither: false, logoWa: false, pre: 0, seam: 0, bgWa: false,
     err: { logo: "", bg: "" } };
   const refs = {};
   const src = (b64) => "data:image/png;base64," + b64;
@@ -317,6 +320,8 @@ const TitleScreen = (() => {
     refs.root = el("div", { class: "stack", id: "title-root" });
     queueMicrotask(async () => {
       setSummary(await api().title_get());
+      const pv = await api().title_previews();      // prévias da sessão (p. ex. imagens vindas de um .fmproj) e a tela do disco
+      S.logo = pv.logo; S.bg = pv.bg; S.disc = pv.disc;
       S.fit = S.sum.logo_fit; S.dither = S.sum.logo_dither; S.logoWa = S.sum.logo_write_wa;
       S.pre = S.sum.bg_prebrighten; S.seam = S.sum.bg_seam; S.bgWa = S.sum.bg_write_wa;
       draw();
@@ -409,11 +414,13 @@ const TitleScreen = (() => {
     bgWa.input.id = "title-bg-wa";
 
     const logoCard = el("div", { class: "card", id: "title-logo-card" }, el("h2", {}, t("ui.title.logo")),
-      box("title-logo-preview", S.logo && S.logo.frames.title, t("ui.title.preview_logo"), S.busyLogo),
+      box("title-logo-preview", S.logo ? S.logo.frames.title : (S.disc && S.disc.title), t("ui.title.preview_logo"), S.busyLogo),
+      S.logo || !(S.disc && S.disc.title) ? null : el("div", { class: "muted small", id: "title-logo-disc-note" }, t("ui.title.disc_preview")),
       setRow(t("ui.title.image"), chooseBtn("title-logo-choose", () => pickLogo(false), S.sum.logo, clearLogo), S.sum.logo ? S.sum.logo_name : null),
       setRow(t("ui.title.fit"), fit), setRow(t("ui.title.dither"), dither), setRow(t("ui.title.write_wa"), logoWa), info("logo"));
     const bgCard = el("div", { class: "card", id: "title-bg-card" }, el("h2", {}, t("ui.title.background")),
-      box("title-bg-preview", S.bg && S.bg.frames.title, t("ui.title.preview_bg"), S.busyBg),
+      box("title-bg-preview", S.bg ? S.bg.frames.title : (S.disc && S.disc.title), t("ui.title.preview_bg"), S.busyBg),
+      S.bg || !(S.disc && S.disc.title) ? null : el("div", { class: "muted small", id: "title-bg-disc-note" }, t("ui.title.disc_preview")),
       setRow(t("ui.title.tile_image"), chooseBtn("title-bg-choose", () => pickBg(false), S.sum.bg, clearBg), S.sum.bg ? S.sum.bg_name : null),
       setRow(t("ui.title.prebrighten"), el("div", { class: "row tight" }, preOn ? preRange : null, preToggle), preOn ? t("ui.title.prebrighten_desc") : null),
       setRow(t("ui.title.seam"), el("div", { class: "row tight" }, seamOn ? seamNum : null, seamToggle), seamOn ? t("ui.title.seam_desc") : null),
