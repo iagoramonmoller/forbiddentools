@@ -527,3 +527,46 @@ def save_cells(drop_db, duelist_id: int, edits: Sequence[dict]) -> DropEdit:
             duelist.set_card_weight(pool, cid, w)
             changed += 1
     return DropEdit(True, None, msg("drops.save_cells", name=duelist.name, n=changed), count=changed, duelist_name=duelist.name)
+
+
+# ----------------------------------------------------------------------
+# Igualar los drops al mazo del oponente (reemplaza el contenido de las categorías elegidas)
+# ----------------------------------------------------------------------
+def align_deck_info(drop_db, duelist_id: int, all_duelists: bool, pools: Sequence[str]) -> dict:
+    """Vista previa: cartas distintas del mazo, peso resultante y suma antes/después del duelista seleccionado.
+    `empty` lista los duelistas del alcance con el mazo vacío (la acción se rechaza mientras haya alguno)."""
+    pools = [p for p in POOL_NAMES if p in (pools or [])]
+    d = drop_db.get_duelist(duelist_id)
+    targets = list(drop_db.duelists) if all_duelists else ([d] if d else [])
+    if not targets:
+        return {"ok": False, "error": Issue("drops.no_opponent", {}).text}
+    if not pools:
+        return {"ok": False, "error": Issue("drops.align_no_pool", {}).text}
+    counts = [len(t.deck_card_ids()) for t in targets]
+    empty = [t.name for t in targets if not t.deck_card_ids()]
+    out = {"ok": True, "error": "", "targets": len(targets), "pools": pools, "min_n": min(counts), "max_n": max(counts), "empty": empty}
+    if d is not None:
+        n = len(d.deck_card_ids())
+        base, rem = divmod(POOL_TARGET_SUM, n) if n else (0, 0)
+        out["selected"] = {"name": d.name, "n": n, "base": base, "remainder": rem,
+                           "before": {p: d.get_pool_sum(p) for p in pools}, "after": {p: (POOL_TARGET_SUM if n else d.get_pool_sum(p)) for p in pools}}
+    return out
+
+
+def apply_align_deck(drop_db, duelist_id: int, all_duelists: bool, pools: Sequence[str]) -> Tuple[Optional[Dict], int, Optional[Issue], str]:
+    """Reemplaza las categorías elegidas por el mazo de cada duelista. Devuelve (copia para deshacer, nº de pools reescritos,
+    error o None, mensaje). Si algún duelista del alcance tiene el mazo vacío no se cambia nada."""
+    pools = [p for p in POOL_NAMES if p in (pools or [])]
+    d = drop_db.get_duelist(duelist_id)
+    targets = list(drop_db.duelists) if all_duelists else ([d] if d else [])
+    if not targets:
+        return None, 0, Issue("drops.no_opponent", {}), ""
+    if not pools:
+        return None, 0, Issue("drops.align_no_pool", {}), ""
+    empty = [t.name for t in targets if not t.deck_card_ids()]
+    if empty:
+        return None, 0, Issue("drops.align_empty_deck", {"names": ", ".join(empty)}), ""
+    undo = snapshot_pools(targets)
+    touched = sum(1 for t in targets for p in pools if t.align_pool_to_deck(p))
+    scope = msg("drops.equalize_plan_1") if all_duelists else targets[0].name
+    return undo, touched, None, msg("drops.align_done", scope=scope, pools=", ".join(pools), touched=touched)

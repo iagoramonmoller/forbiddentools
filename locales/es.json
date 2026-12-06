@@ -1239,5 +1239,19 @@
   "ui.drops.all_empty": "Ninguna carta con drop para este filtro.",
   "ui.drops.toast_cells": "Tabla guardada: {n} celda(s) cambiada(s). Sumas: {sums}. El cambio está solo en memoria: entra en la ISO al generar la ROM.",
   "ui.drops.toast_cells_bad": "Tabla guardada: {n} celda(s) cambiada(s). Sumas: {sums}. Hay pool(s) distintos de 2048: normaliza antes de generar la ROM.",
-  "ui.drops.all_banner": "Algún pool de este duelista no suma 2048: ajusta los pesos o normaliza antes de generar la ROM."
+  "ui.drops.all_banner": "Algún pool de este duelista no suma 2048: ajusta los pesos o normaliza antes de generar la ROM.",
+  "drops.align_no_pool": "Elige al menos una categoría.",
+  "drops.align_empty_deck": "No se puede igualar al mazo: el mazo está vacío en {names}. No se cambió nada.",
+  "drops.align_done": "Drops igualados al mazo ({scope}): {touched} categoría(s) reescrita(s) en {pools}.",
+  "ui.drops.eq_deck": "Igualar al mazo…",
+  "ui.drops.deck_title": "Igualar drops al mazo del oponente",
+  "ui.drops.deck_body": "REEMPLAZA el contenido de las categorías marcadas por las cartas del mazo del oponente, todas con el mismo peso. Las cartas que estaban en el pool y no están en el mazo salen. El mazo no se modifica. Puedes deshacerlo.",
+  "ui.drops.deck_cats": "Categorías a reemplazar",
+  "ui.drops.deck_preview_one": "{name}: {n} carta(s) distinta(s) en el mazo. Cada una recibe peso {base}; las {rem} de menor número reciben +1 para que la suma cierre en 2048.",
+  "ui.drops.deck_preview_even": "{name}: {n} carta(s) distinta(s) en el mazo. Cada una recibe peso {base} (suma 2048).",
+  "ui.drops.deck_sums": "Suma antes → después: {list}",
+  "ui.drops.deck_preview_all": "Cada uno de los {targets} duelistas usa su propio mazo ({min} a {max} cartas distintas).",
+  "ui.drops.deck_empty": "Mazo vacío en: {names}. No hay nada que igualar y no se cambiará nada.",
+  "ui.drops.deck_run": "Reemplazar drops",
+  "ui.drops.toast_deck": "Drops igualados al mazo: {touched} categoría(s) reescrita(s). Usa «Deshacer» para volver."
 }

@@ -254,7 +254,8 @@ const Drops = (() => {
     const bulk = el("div", { class: "card panel side-card" }, el("h3", {}, t("ui.drops.bulk_title")),
       UI.button(t("ui.drops.eq_categories"), { kind: "secondary", onclick: () => equalizeDialog("categories") }),
       UI.button(t("ui.drops.eq_tec_pow"), { kind: "secondary", onclick: () => equalizeDialog("tec_pow") }),
-      UI.button(t("ui.drops.eq_weights"), { kind: "secondary", id: "drops-eq-weights", onclick: () => equalizeDialog("weights") }), sw);
+      UI.button(t("ui.drops.eq_weights"), { kind: "secondary", id: "drops-eq-weights", onclick: () => equalizeDialog("weights") }),
+      UI.button(t("ui.drops.eq_deck"), { kind: "secondary", id: "drops-eq-deck", onclick: alignDeckDialog }), sw);
     refs.side.replaceChildren(reverse, missing, bulk);
     drawReverse();
   }
@@ -284,6 +285,44 @@ const Drops = (() => {
           UI.toast("success", t("ui.drops.toast_missing", { cards: r.cards, duelists: r.duelists, pools: r.pools, w: r.weight }));
           await refreshAll();
         } }] });
+  }
+
+  /* «Igualar ao baralho»: SUBSTITUI as categorias escolhidas pelas cartas do baralho do oponente (peso igual). */
+  async function alignDeckDialog() {
+    const checks = S.ov.pools.map(p => UI.checkbox(p, { checked: S.pool === ALL || S.pool === p }));
+    const all = UI.checkbox(t("ui.drops.apply_all", { n: 39 }), { checked: S.all });
+    const preview = el("div", { class: "muted", id: "drops-deck-preview" });
+    const pickedPools = () => S.ov.pools.filter((p, i) => checks[i].input.checked);
+    const runBtn = { label: t("ui.drops.deck_run"), kind: "primary", id: "drops-deck-run" };
+    let info = null;
+    const refreshPreview = async () => {
+      info = await Pool.api().drops_align_info(pickedPools(), all.input.checked, S.did);
+      const bad = !info.ok || info.empty.length > 0;
+      let text;
+      if (!info.ok) text = info.error;
+      else if (info.empty.length) text = t("ui.drops.deck_empty", { names: info.empty.join(", ") });
+      else if (all.input.checked) text = t("ui.drops.deck_preview_all", { targets: info.targets, min: info.min_n, max: info.max_n });
+      else {
+        const v = info.selected;
+        const list = info.pools.map(p => p + " " + v.before[p] + " → " + v.after[p]).join(" · ");
+        text = (v.remainder ? t("ui.drops.deck_preview_one", { name: v.name, n: v.n, base: v.base, rem: v.remainder })
+          : t("ui.drops.deck_preview_even", { name: v.name, n: v.n, base: v.base })) + " " + t("ui.drops.deck_sums", { list });
+      }
+      preview.textContent = text;
+      const b = document.getElementById("drops-deck-run"); if (b) b.disabled = bad;
+    };
+    checks.forEach(c => c.input.addEventListener("change", refreshPreview));
+    all.input.addEventListener("change", refreshPreview);
+    await refreshPreview();
+    const ok = await UI.modal({ title: t("ui.drops.deck_title"), closeLabel: t("ui.common.close"),
+      body: el("div", { class: "stack" }, el("div", {}, t("ui.drops.deck_body")), el("div", { class: "muted" }, t("ui.drops.deck_cats")),
+        el("div", { class: "stack tight" }, checks), all, preview),
+      buttons: [{ label: t("ui.common.cancel"), kind: "secondary", value: false }, { label: runBtn.label, kind: "primary", id: runBtn.id, disabled: !info.ok || info.empty.length > 0, value: true }] });
+    if (ok !== true) return;
+    const r = await Pool.api().drops_align_deck(pickedPools(), all.input.checked, S.did);
+    if (!r.ok) { UI.toast("error", r.error); return; }
+    UI.toast("success", t("ui.drops.toast_deck", { touched: r.touched }));
+    S.undo = r.can_undo; S.ov = await Pool.api().drops_overview(); await loadTable(); drawSide();
   }
 
   async function equalizeDialog(op) {

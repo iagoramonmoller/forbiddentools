@@ -780,6 +780,21 @@ class Api:
         return {"ok": True, "error": "", "touched": touched, "message": message, "can_undo": True,
                 "table": drops_svc.table_rows(self._session.drop_db, self._session.card_db, int(did), pool)}
 
+    def drops_align_info(self, pools: List[str], all_duelists: bool, did: int) -> Dict[str, Any]:
+        """Vista previa de «Igualar al mazo»: cartas distintas del mazo, peso resultante y suma antes/después."""
+        return drops_svc.align_deck_info(self._session.drop_db, int(did), bool(all_duelists), pools or [])
+
+    def drops_align_deck(self, pools: List[str], all_duelists: bool, did: int) -> Dict[str, Any]:
+        """REEMPLAZA las categorías elegidas por las cartas del mazo de cada duelista (peso igual, suma 2048). Un nivel de deshacer."""
+        s = self._session
+        undo, touched, err, message = drops_svc.apply_align_deck(s.drop_db, int(did), bool(all_duelists), pools or [])
+        if err:
+            return {"ok": False, "error": err.text, "can_undo": self._drops_undo is not None}
+        self._drops_undo = undo
+        self._log_line(message)
+        self._touch()
+        return {"ok": True, "error": "", "touched": touched, "message": message, "can_undo": True}
+
     def drops_undo(self) -> Dict[str, Any]:
         if self._drops_undo is None:
             return {"ok": False, "can_undo": False}

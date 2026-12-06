@@ -1239,5 +1239,19 @@
   "ui.drops.all_empty": "Nenhuma carta com drop para este filtro.",
   "ui.drops.toast_cells": "Tabela salva: {n} célula(s) alterada(s). Somas: {sums}. A alteração está só na memória: entra na ISO ao gerar a ROM.",
   "ui.drops.toast_cells_bad": "Tabela salva: {n} célula(s) alterada(s). Somas: {sums}. Há pool(s) fora de 2048: normalize antes de gerar a ROM.",
-  "ui.drops.all_banner": "Algum pool deste duelista não soma 2048: ajuste os pesos ou normalize antes de gerar a ROM."
+  "ui.drops.all_banner": "Algum pool deste duelista não soma 2048: ajuste os pesos ou normalize antes de gerar a ROM.",
+  "drops.align_no_pool": "Escolha pelo menos uma categoria.",
+  "drops.align_empty_deck": "Não é possível igualar ao baralho: o baralho está vazio em {names}. Nada foi alterado.",
+  "drops.align_done": "Drops igualados ao baralho ({scope}): {touched} categoria(s) reescrita(s) em {pools}.",
+  "ui.drops.eq_deck": "Igualar ao baralho…",
+  "ui.drops.deck_title": "Igualar drops ao baralho do oponente",
+  "ui.drops.deck_body": "SUBSTITUI o conteúdo das categorias marcadas pelas cartas do baralho do oponente, todas com o mesmo peso. As cartas que estavam no pool e não estão no baralho saem. O baralho não é alterado. Você pode desfazer.",
+  "ui.drops.deck_cats": "Categorias a substituir",
+  "ui.drops.deck_preview_one": "{name}: {n} carta(s) distinta(s) no baralho. Cada uma recebe peso {base}; as {rem} de menor número recebem +1 para a soma fechar em 2048.",
+  "ui.drops.deck_preview_even": "{name}: {n} carta(s) distinta(s) no baralho. Cada uma recebe peso {base} (soma 2048).",
+  "ui.drops.deck_sums": "Soma antes → depois: {list}",
+  "ui.drops.deck_preview_all": "Cada um dos {targets} duelistas usa o próprio baralho ({min} a {max} cartas distintas).",
+  "ui.drops.deck_empty": "Baralho vazio em: {names}. Não há o que igualar e nada será alterado.",
+  "ui.drops.deck_run": "Substituir drops",
+  "ui.drops.toast_deck": "Drops igualados ao baralho: {touched} categoria(s) reescrita(s). Use «Desfazer» para voltar."
 }

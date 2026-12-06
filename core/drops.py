@@ -303,6 +303,29 @@ class DuelistDrops:
             pool[i] = base + (1 if k < rem else 0)
         return n
 
+    def deck_card_ids(self) -> List[int]:
+        """IDs (ascendentes) de las cartas distintas del mazo del duelista (peso > 0 en el pool Deck)."""
+        return [i + 1 for i, w in enumerate(self.deck_pool) if w > 0]
+
+    def align_pool_to_deck(self, pool_name: str) -> int:
+        """
+        REEMPLAZA el contenido de un pool de DROP por las cartas del mazo del propio duelista, con peso igual:
+        N cartas distintas -> 2048 // N cada una y el resto (2048 % N) de a +1 a las de menor ID, así el pool suma 2048.
+        Mazo vacío: no toca nada y devuelve 0. Nunca modifica el pool Deck; solo acepta pools de drop.
+        """
+        if pool_name not in self.pools:
+            return 0
+        ids = self.deck_card_ids()
+        n = len(ids)
+        if n == 0:
+            return 0
+        base, rem = divmod(POOL_TARGET_SUM, n)
+        pool = [0] * CARDS_PER_POOL
+        for k, cid in enumerate(ids):
+            pool[cid - 1] = base + (1 if k < rem else 0)
+        self.pools[pool_name] = pool
+        return n
+
 
 class DropDatabase:
     """
