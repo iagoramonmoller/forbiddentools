@@ -1,228 +1,117 @@
-# Yu-Gi-Oh! Forbidden Memories ROM Suite & ISO Recompiler 🎮⚔️
+# Forbidden Tools — Yu-Gi-Oh! Forbidden Memories ROM Suite & ISO Recompiler
 
-[![Python Version](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Tests Status](https://img.shields.io/badge/tests-53%20passed-brightgreen.svg)](tests/)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)]()
-[![PS1 Disc](https://img.shields.io/badge/formats-ISO%20%7C%20BIN%20%7C%20CUE-red.svg)]()
+**Idiomas:** 🇧🇷 Português (este) · [🇬🇧 English](README_EN.md) · [🇪🇸 Español](README_ES.md)
 
-> **Languages:** [🇬🇧 English](README.md) | [🇪🇸 Español](README_ES.md)
+[![Licença: MIT](https://img.shields.io/badge/Licen%C3%A7a-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
-A professional, standalone reverse-engineering toolkit and disc recompiler for **Yu-Gi-Oh! Forbidden Memories** (PlayStation 1, `SLUS-01411` / `SLES-03951`). Inspect, modify, balance, and recompile every aspect of the game without requiring external disc utility tools.
+## O que o programa faz
 
----
+O Forbidden Tools gera **versões modificadas de Yu-Gi-Oh! Forbidden Memories** (PlayStation 1, `SLUS-01411`) a partir da **sua própria ISO Vanilla** do jogo. Você edita o jogo numa interface gráfica e o programa grava uma nova imagem de disco (`.bin`/`.cue` e/ou `.iso`) com os setores recalculados (EDC/ECC), pronta para emulador ou console com leitor óptico.
 
-## 🌟 Key Features
+Você pode editar:
 
-### 1. 🎴 Complete Visual Card Editor (Cards 001 to 722)
-- **Live Attribute Editing:** Modify ATK, DEF, 24 official card types (including Magic, Trap, and Ritual), Primary and Secondary Guardian Stars, 8-digit BCD passwords, and Star Chip costs.
-- **Card Name Customizer:** Edit card names with dynamic character encoding and full diacritic support.
-- **Authentic Description Engine & Type Glyphs:** Native decoding and encoding of PS1 3-byte escape sequences (`0xF8 0x0B <type_id>`). Easily insert graphical type badges into card descriptions using human-readable tags like `[Beast]`, `[Warrior]`, `[Dragon]`, `[Spellcaster]`, or Spanish equivalents (`[Bestia]`, `[Guerrero]`, etc.).
+- **Cartas** (nome, ATK, DEF, guardian stars, senha, custo, descrição) e a arte das cartas;
+- **Fusões** (criar, trocar o resultado, apagar);
+- **Oponentes** (baralho de cada um dos 39 duelistas) e **Drops e classificações** (os três pools S/A Pow, BCD e S/A Tec de cada duelista);
+- **Baralho inicial** (os 7 pools de sorteio);
+- **Motor e recompensas** (multiplicador de drops e opções avançadas) e a **Tela inicial** (logo e fundo);
+- **Projetos `.fmproj`**: salvam só o que difere da Vanilla, podem ser abertos depois (com importação seletiva por categoria) e extraídos de uma ISO de mod;
+- **Patch `.bps` + Aplicador**: em vez de distribuir a ISO, você distribui um patch pequeno; quem joga aplica com o Aplicador usando a própria Vanilla.
 
-### 2. 🎨 Card Graphics & Custom Artwork Ingestion
-- **TIM Extraction:** Extract authentic 16-bit BGR555 TIM textures directly from `DATA/CARD_TEX.MRG`.
-- **Custom Art Ingestion:** Import any standard PNG, JPEG, or WEBP image. The engine automatically handles aspect ratio fitting, downsampling, and color conversion into PS1 BGR555 texture format.
-- **High-Definition Canvas Renderer:** Live visual preview featuring authentic card frames (Monster, Ritual, Spell, Trap), stars, levels, attribute badges, and text layouts. Export rendered cards as high-resolution PNG images.
+O programa **não inclui nem distribui ROMs ou ISOs**. Você precisa da sua própria imagem Vanilla.
 
-### 3. ⚡ MIPS-Symmetric Fusion Engine
-- **Hardware-Accurate MIPS Logic:** Replicates the PS1 MIPS R3000 CPU comparator (`0x80019a68`), ensuring fusion recipes are recognized seamlessly regardless of which card is selected first.
-- **Sector-Safe 64 KB Packing:** Stores fusion tables at `DATA/WA_MRG.MRG` sector 5903 (`0x0B87800`) across all 7 battle arenas, strictly bounded to 65,536 bytes to prevent corruption of adjacent arena TIM textures in sector 34.
-- **One-Click Dream Mod Importer:** Import over 31,500 advanced fusion recipes from popular mods (such as *Dream Mod 15x*) with a single click.
+## Requisitos
 
-### 4. 🎲 Authentic 7-Pool Starter Deck Engine
-- **True PS1 Name Entry Overlay:** Directly reads and writes to `DATA/WA_MRG.MRG` sector 7983 (`0x00F97800`), where the PS1 runtime generates the player's 40-card starter deck.
-- **7 Independent Probability Pools:** Configure card pools with weights summing to 2,048:
-  - **Pool 0:** Minor Monsters (16 draws)
-  - **Pool 1:** Intermediate Monsters (16 draws)
-  - **Pool 2:** Advanced Monsters (4 draws)
-  - **Pool 3:** Key / Boss Monsters (1 draw)
-  - **Pool 4:** Board Wipes (Raigeki / Dark Hole - 1 draw)
-  - **Pool 5:** Field Spells (Forest, Wasteland, Mountain, Sogen, Umi, Yami - 1 draw)
-  - **Pool 6:** Equip Spells (1 draw)
-- **Mathematical Exactness:** Real-time Poisson/Bernoulli multi-draw probability calculations ($P(\ge 1) = 1 - \prod_{p=0}^6 (1 - w_p / 2048)^{\text{draws}_p}$).
-- **Quick Presets:** Instant weight assignment for 25%, 50%, and **100% Guaranteed** starting cards.
+- **Windows 10 ou 11** com o **WebView2 Runtime** (já vem com o Microsoft Edge atual). Desenvolvido e testado no Windows.
+- Uma ISO/BIN **Vanilla** de Yu-Gi-Oh! Forbidden Memories (NTSC-U, `SLUS-01411`). O programa confere a assinatura dos arquivos `SLUS`, `WA_MRG.MRG` e `SU.MRG` e recusa qualquer outra imagem como base.
+- Para rodar do código: Python 3.10 ou mais novo e as dependências de `requirements.txt` (Pillow e pywebview).
 
-### 5. 🌌 Field Spells & Duel Board Customizer
-- **Field Spell Parameters:** Customize stat boosts and reductions for all 6 field spells (Forest, Wasteland, Mountain, Sogen, Umi, Yami).
-- **3D Duel Arena Customization:** Adjust battle arena RGB color tints and ambient lighting.
-- **Interactive 3D Board Visualizer:** Real-time visual representation of the dueling grid with monster placements, field backgrounds, and atmospheric effects.
-- **Preset Management:** Export and import custom field configurations via JSON.
+## Como obter e executar
 
-### 6. ⚔️ Duelist Decks (39 Opponents)
-- **Deck Customization:** Edit the complete 40-card decks for all 39 campaign and free duel opponents (from Simon Muran and Jono to Heishin, Seto 3rd, and Nitemare).
-- **No "difficulty" field:** the old byte at SLUS `0x082090` was removed. It is not a per-duelist table (it falls inside the 9-byte AI parameter records at `0x081FF0`), so the build never touches it and always keeps the base's bytes.
+**Executável (Windows).** Ainda não há versão publicada. Para gerar o seu:
 
-### 7. 🏆 Drop Tables & Reverse Search Engine
-- **Rank Inspection:** View and modify the 3 drop pools: **SA-POW**, **BCD** and **SA-TEC**. The duelist's own deck is a separate pool (**Deck**) edited from the opponents tab; drop edits never change it.
-- **Konami PRNG Auto-Normalization:** Maintains strict 2,048 weight sums required by the game's internal RNG table.
-- **Reverse Drop Search ("Who Drops This Card?"):** Search any card in the database to instantly identify which duelists drop it, in what rank bracket, and with what exact probability.
-- **Rank Calculation Guide:** Detailed in-app guide detailing how the game scores turns, fusions, card consumption, and trap activations to award letter ranks.
-
-### 8. 🎁 Universal Rewards Engine (Drop x1 to Drop x100)
-- **Crash-Free Post-Duel Rewards:** Replaces fragile assembly hooks with direct trunk memory injection (`0x801db430`) and clean frame epilogue returns (`0x8002209c`).
-- **Anti-Softlock Audio Trigger:** Automatically clears the post-duel sound fadeout flag to eliminate black screens and freezes across all game variants (Vanilla, Dream Mod, Mod 11, etc.).
-- **Configurable Multiplier:** Adjust card drop yield from 1 to 100 cards per duel.
-
-### 9. 💿 Standalone & Surgical Disc Recompiler
-- **Mode 2 Form 1 CD-ROM Rebuilding:** Full low-level sector reconstruction with hardware-accurate **EDC (CRC32)** and **Reed-Solomon L-EC (P/Q parity)** generation.
-- **Standalone Disc Compilation:** Built-in vanilla database fallback allows generating playable discs without needing an original ISO file.
-- **Emulator & Hardware Ready:** Outputs matching `.iso`, `.bin`, and `.cue` files tested and compatible with DuckStation, ePSXe, RetroArch (Beetle PSX / SwanStation), and real PS1 consoles with optical drive emulators (xStation, PSIO).
-
----
-
-## 📂 Project Architecture
-
-```
-ygo_fm_rom_suite/
-├── Iniciar_Suite.bat          # Spanish Windows launcher
-├── Launch_Suite.bat           # English Windows launcher
-├── launch_suite.sh            # Linux / macOS shell launcher
-├── main.py                    # Main entry point (CLI/GUI router)
-├── requirements.txt           # Python dependencies (Pillow, pytest)
-├── LICENSE                    # MIT License
-├── README.md                  # English documentation
-├── README_ES.md               # Spanish documentation
-├── docs/                      # Deep-dive technical specifications
-│   ├── ARCHITECTURE.md        # Technical architecture & PS1 disc layout (EN)
-│   └── ARQUITECTURA_ES.md     # Technical architecture & PS1 disc layout (ES)
-├── core/                      # ROM hacking & recompilation core engine
-│   ├── cards.py               # 722-card serializer & description encoder
-│   ├── card_data.py           # Canonical types, stars, and constants
-│   ├── canonical_card_names.py# Official localized card names dictionary
-│   ├── card_graphics.py       # TIM BGR555 texture extractor & injector
-│   ├── card_renderer.py       # High-definition visual card canvas engine
-│   ├── cdrom.py               # ISO-9660 Mode 2 Form 1 CD-ROM sector engine
-│   ├── builder.py             # Disc recompiler & EDC/ECC parity generator
-│   ├── fusions.py             # Fusion database & 7-arena synchronized writer
-│   ├── decks.py               # Duelist list (names only; decks live in the Deck pool)
-│   ├── drops.py               # Drop tables, reverse search & auto-normalizer
-│   ├── starter_deck.py        # 7-Pool starter deck probability engine
-│   ├── starter_deck_data.py   # Base64 vanilla pool assets & fallback ROM data
-│   ├── field_spells.py        # Field spell stat modifiers & color palettes
-│   ├── duel_board_renderer.py # 3D duel arena visualizer
-│   ├── engine_patches.py      # Drop x100, trunk hooks & audio fix patches
-│   ├── mips_engine.py         # MIPS R3000A disassembler & AOB pattern scanner
-├── ui/                        # User interface modules
-│   ├── gui.py                 # Modern Tkinter dark-theme GUI (full suite)
-└── tests/                     # Automated test suite (53 tests)
-    ├── test_cards.py          # Card serialization & glyph decoding tests
-    ├── test_card_graphics.py  # BGR555 conversion & art ingestion tests
-    ├── test_card_renderer.py  # Visual card rendering tests
-    ├── test_fusions.py        # MIPS symmetry & fusion boundary tests
-    ├── test_starter_deck.py   # 7-pool probabilities & WA_MRG injection tests
-    ├── test_field_spells.py   # Field spell calculations & preset tests
-    ├── test_drops.py          # Drop normalization & reverse search tests
-    ├── test_drop_multipliers.py # MIPS multiplier clamping tests
-    ├── test_drop_recompile.py # End-to-end drop recompilation tests
-    ├── test_builder.py        # Disc builder & sector injection tests
-    ├── test_standalone_builder.py # Disc compilation without source ISO
-    ├── test_dream_merge_compile.py # 2-ISO surgical merge integration tests
-    ├── test_cdrom.py          # EDC CRC32 & Reed-Solomon parity tests
-    ├── test_mips_engine.py    # Disassembler & AOB scanner tests
-    └── test_gui_smoke.py      # Tkinter GUI initialization smoke tests
+```powershell
+pip install -r requirements-build.txt
+powershell -ExecutionPolicy Bypass -File tools\build_exe.ps1 -Patcher -Zip
 ```
 
----
+A pasta `dist\FM_Suite\` contém `FM_Suite.exe` (e o Aplicador em `dist\FM_Suite\Aplicador\`). Os executáveis não são assinados digitalmente: o SmartScreen do Windows pode avisar na primeira execução («Mais informações» → «Executar assim mesmo»).
 
-## 🚀 Getting Started
-
-### Prerequisites
-- **Python 3.10** or higher.
-- Operating System: Windows 10/11, Linux (Ubuntu, Debian, Fedora, Arch), or macOS.
-
-### Installation
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/your-username/ygo-fm-rom-suite.git
-   cd ygo-fm-rom-suite
-   ```
-
-2. **Install dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
----
-
-## 💻 Usage
-
-### Graphical Interface (Recommended)
-
-- **On Windows:** Double-click `Launch_Suite.bat` (or `Iniciar_Suite.bat`).
-- **On Linux / macOS:** Run:
-  ```bash
-  chmod +x launch_suite.sh
-  ./launch_suite.sh
-  ```
-- **Via Terminal:**
-  ```bash
-  python main.py
-  ```
-
-#### Basic Workflow:
-1. Click **`📂 Load ISO / BIN`** and select your PS1 disc image (e.g. `SLUS_014.11` vanilla game or a mod).
-2. *(Optional)* Click **`📥 Import Mod`** to import fusion tables or card stats from other disc images.
-3. Customize cards, fusion recipes, drop rates, starter deck pools, or field spells.
-4. Set your desired drop multiplier in **⚙️ Engine & Rewards** (e.g. Drop x5, Drop x15, Drop x100).
-5. Click **`⚡ GENERATE NEW COMPILED ROM / ISO ⚡`** to export a ready-to-play `.iso` / `.bin` / `.cue` disc image!
-
----
-
-### Command-Line Interface (CLI)
-
-The suite provides automated command-line commands for headless environments, CI/CD, and batch patch operations:
+**Do código-fonte:**
 
 ```bash
-# Display general help
-python main.py --help
-
-# Recompile an ISO with custom Drop multiplier and auto-patches
-python main.py compile --source "VanillaExpress.iso" --output "ModifiedGame.iso" --drops 15
-
-# Export card database to JSON
-python main.py export-cards --source "VanillaExpress.iso" --output "cards.json"
-
-# Import modded fusions into a clean ISO
-python main.py merge-fusions --source "VanillaExpress.iso" --mod "DreamMod.iso" --output "Merged.iso"
+pip install -r requirements.txt
+python -m webui
 ```
 
----
+Dados do usuário (idioma, tema, registro de erros) ficam em `%APPDATA%\ForbiddenTools\` e nunca na pasta do programa.
 
-## 🧪 Testing & Validation
+## Fluxo básico
 
-The test suite covers unit and integration tests across all modules, including mathematical correctness of EDC/ECC parity, MIPS disassembly, and bit-level disc manipulation:
+1. Em **Projeto**, carregue a ISO Vanilla.
+2. Edite cartas, fusões, oponentes, drops, baralho inicial, motor ou tela inicial. A tela **Prévia de alterações** mostra o que difere da Vanilla.
+3. Clique em **Gerar nova ROM**, escolha a pasta e o nome, marque o que quer gravar e confirme.
+4. Opcional: **Salvar projeto (.fmproj)** para continuar depois.
 
-```bash
-python -m pytest -v
+### O que a geração pode gravar (cada item é opcional)
+
+- ROM (`.bin` + `.cue`) e/ou cópia `.iso`;
+- changelog (`.md`);
+- patch `.bps` + `manifest.json` (e, junto, o Aplicador para jogadores);
+- projeto `.fmproj` com o mesmo nome.
+
+A imagem gerada é verificada (tamanho, ISO 9660, EDC/ECC dos setores alterados, só os arquivos esperados alterados e SHA-256). A geração pode ser cancelada; nada fica pela metade na pasta de saída.
+
+## Projetos `.fmproj`
+
+- **Abrir projeto (.fmproj)…** valida o arquivo e abre o diálogo «O que importar do projeto»: uma caixa por categoria que **difere da Vanilla**, com a contagem (cartas, fusões, duelistas, pools…). Só o marcado é aplicado; conflitos com o que você já editou são listados antes.
+- **Extrair projeto de uma ISO de mod…** é outra função: compara a ISO de um mod com a Vanilla e cria um `.fmproj`, sem carregar o mod.
+- Formato: ver [docs/FMPROJ.md](docs/FMPROJ.md).
+
+## Patch `.bps` e Aplicador
+
+O `.bps` é um patch binário (formato de byuu/higan) criado contra a sua Vanilla. O `manifest.json` ao lado registra a base esperada e o SHA-256 do resultado. O **Aplicador** (`FM_Patcher.exe`) abre a Vanilla do jogador, confere que é a base correta, aplica o patch, verifica o hash e grava a nova imagem. Não é preciso instalar Python nem este programa.
+
+## Estrutura do repositório
+
+```
+core/        núcleo: leitura/escrita do disco, cartas, fusões, drops, baralho inicial, motor, projeto
+services/    lógica sem interface (sessão, geração, patch BPS, i18n, preferências…)
+webui/       interface atual (pywebview): api.py, app.py, static/ (HTML, CSS, JS, fonte)
+patcher/     Aplicador de patch (stdlib + tkinter)
+locales/     textos em pt, en e es
+legacy/      interface antiga em Tk, mantida como referência (ver legacy/README.md)
+assets/      ícone do aplicativo
+tools/       build do executável e geração do ícone
+docs/        documentação
 ```
 
-```text
-============================= 53 passed in 33.03s =============================
-```
+## O que mudou em relação ao original
 
-All 53 tests run without external dependencies (using pure Python and Pillow).
+Este projeto é um fork de [ZeuskaF/ygo-fm-rom-suite](https://github.com/ZeuskaF/ygo-fm-rom-suite). Em relação a ele:
 
----
+1. **Nova interface web** (pywebview, WebView2) com tema claro/escuro e idiomas PT, EN e ES, no lugar da interface Tk.
+2. **Camada `services/` sem interface**, que concentra a lógica antes presa ao `gui.py` e é usada pela nova interface (e pela antiga).
+3. **Base sempre Vanilla**, validada pela assinatura (SHA-256) de `SLUS`, `WA_MRG.MRG` e `SU.MRG`; no fluxo novo não se usa um mod como base.
+4. **Projetos `.fmproj`** (só as diferenças da Vanilla, com conflitos): abrir com **importação seletiva por categoria** e **extrair** de uma ISO de mod como função separada.
+5. **Geração com saídas opcionais** (`.bin`+`.cue`, `.iso`, changelog, patch, projeto), saída temporária publicada só no fim, **verificação da imagem** e **cancelamento**.
+6. **Patch `.bps` + `manifest.json`** (BPS em Python puro, com verificação por aplicação numa cópia) e **Aplicador** independente para jogadores.
+7. **Internacionalização** em três idiomas, com todos os textos em catálogos (`locales/`), inclusive as mensagens do núcleo.
+8. **Empacotamento com PyInstaller** (`tools/build_exe.ps1`), autoteste do executável (`--selftest`) e avisos de terceiros.
+9. **Tela inicial, Prévia de alterações, Registro, Preferências e Zona de perigo** na nova interface, além de «Igualar categorias» e «Igualar pesos» em Drops e «Ir ao primeiro erro» em Cartas.
+10. **Auditoria de compatibilidade do núcleo:** validação que bloqueia exportações inválidas, motor de drops reescrito (multiplicador de 1 a 100), relatório de bytes alterados e limite das descrições.
+11. **Correções:** o estado real ao salvar um drop é mostrado na confirmação, o multiplicador de drops tem valor de reserva seguro, e outras listadas em [CHANGELOG.md](CHANGELOG.md).
+12. **Removidos:** a mesclagem de duas ISOs (`core/merger.py`), a linha de comando, o campo «Dificuldade/Agressividade IA» e o botão «+48 peso» do baralho inicial. A importação por seção de «Importar de mod…» foi trocada pela importação seletiva em Projeto.
+13. **Interface Tk antiga mantida em `legacy/`**, apenas como referência até o 1.0.
 
-## 📖 Deep-Dive Technical Documentation
+## Créditos e licenças
 
-For in-depth explanations of PS1 disc sectors, memory offsets, MIPS disassembly routines, and mathematical formulas, please refer to:
-- [Architecture Guide (English)](docs/ARCHITECTURE.md)
-- [Guía de Arquitectura (Español)](docs/ARQUITECTURA_ES.md)
+- Projeto original: **ZeuskaF**, [ygo-fm-rom-suite](https://github.com/ZeuskaF/ygo-fm-rom-suite) — licença MIT. O aviso de copyright original está em [LICENSE](LICENSE).
+- Este fork foi desenvolvido por **Iago**, com a coautoria de **Claude** (Anthropic), que consta nos commits.
+- Fonte **Inter** (SIL Open Font License 1.1) — `webui/static/fonts/OFL.txt`.
+- Componentes de terceiros do executável (pywebview, pythonnet etc.): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
----
+## Aviso legal
 
-## 🤝 Contributing
-
-Contributions, bug reports, and pull requests are warmly welcomed! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for details on code style, testing requirements, and submission processes.
-
----
-
-## ⚖️ License & Disclaimer
-
-This project is released under the **[MIT License](LICENSE)**.
-
-**Disclaimer:** *Yu-Gi-Oh!* and *Yu-Gi-Oh! Forbidden Memories* are registered trademarks of Konami Digital Entertainment and Kazuki Takahashi. This project is an independent research and educational endeavor created under fair use principles for game preservation and modding. No copyrighted commercial game assets or ROMs are distributed within this repository.
-
-The new web UI bundles the **Inter** typeface (`webui/static/fonts/Inter-Variable.woff2`, v4.1 from the official rsms/inter release), licensed under the SIL Open Font License 1.1 — see `webui/static/fonts/OFL.txt`.
+*Yu-Gi-Oh!* e *Yu-Gi-Oh! Forbidden Memories* são marcas e direitos autorais da Konami Digital Entertainment e de Kazuki Takahashi. Este projeto é independente, sem fins comerciais, voltado a pesquisa, preservação e modding. **Nenhuma ROM, ISO ou dado proprietário do jogo é distribuído aqui**: use somente a sua própria cópia legítima.

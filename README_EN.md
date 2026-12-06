@@ -1,0 +1,117 @@
+# Forbidden Tools — Yu-Gi-Oh! Forbidden Memories ROM Suite & ISO Recompiler
+
+**Languages:** [🇧🇷 Português](README.md) · 🇬🇧 English (this one) · [🇪🇸 Español](README_ES.md)
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+
+## What the program does
+
+Forbidden Tools builds **modified versions of Yu-Gi-Oh! Forbidden Memories** (PlayStation 1, `SLUS-01411`) from **your own Vanilla ISO** of the game. You edit the game in a graphical interface and the program writes a new disc image (`.bin`/`.cue` and/or `.iso`) with the sectors recalculated (EDC/ECC), ready for an emulator or a console with an optical drive emulator.
+
+You can edit:
+
+- **Cards** (name, ATK, DEF, guardian stars, password, cost, description) and card art;
+- **Fusions** (create, change the result, delete);
+- **Opponents** (the deck of each of the 39 duelists) and **Drops and rankings** (the three pools S/A Pow, BCD and S/A Tec of each duelist);
+- **Starting deck** (the 7 draw pools);
+- **Engine and rewards** (drop multiplier and advanced options) and the **Title screen** (logo and background);
+- **`.fmproj` projects**: they store only what differs from the Vanilla, can be reopened later (with selective import by category) and extracted from a mod ISO;
+- **`.bps` patch + Patcher**: instead of distributing the ISO you distribute a small patch; players apply it with the Patcher using their own Vanilla.
+
+The program **does not include or distribute ROMs or ISOs**. You need your own Vanilla image.
+
+## Requirements
+
+- **Windows 10 or 11** with the **WebView2 Runtime** (included with the current Microsoft Edge). Developed and tested on Windows.
+- A **Vanilla** ISO/BIN of Yu-Gi-Oh! Forbidden Memories (NTSC-U, `SLUS-01411`). The program checks the signature of the `SLUS`, `WA_MRG.MRG` and `SU.MRG` files and refuses any other image as the base.
+- To run from source: Python 3.10 or newer and the dependencies in `requirements.txt` (Pillow and pywebview).
+
+## Getting and running it
+
+**Executable (Windows).** There is no published release yet. To build your own:
+
+```powershell
+pip install -r requirements-build.txt
+powershell -ExecutionPolicy Bypass -File tools\build_exe.ps1 -Patcher -Zip
+```
+
+The `dist\FM_Suite\` folder contains `FM_Suite.exe` (and the Patcher in `dist\FM_Suite\Aplicador\`). The executables are not digitally signed: Windows SmartScreen may warn on first run ("More info" → "Run anyway").
+
+**From source:**
+
+```bash
+pip install -r requirements.txt
+python -m webui
+```
+
+User data (language, theme, error log) lives in `%APPDATA%\ForbiddenTools\`, never in the program folder.
+
+## Basic workflow
+
+1. In **Project**, load the Vanilla ISO.
+2. Edit cards, fusions, opponents, drops, starting deck, engine or title screen. The **Change preview** screen shows what differs from the Vanilla.
+3. Click **Generate new ROM**, pick the folder and name, tick what you want written and confirm.
+4. Optional: **Save project (.fmproj)** to continue later.
+
+### What generation can write (each item is optional)
+
+- ROM (`.bin` + `.cue`) and/or `.iso` copy;
+- changelog (`.md`);
+- `.bps` patch + `manifest.json` (and the Patcher for players next to it);
+- `.fmproj` project with the same name.
+
+The generated image is verified (size, ISO 9660, EDC/ECC of the changed sectors, only the expected files changed, and SHA-256). Generation can be cancelled; nothing is left half-written in the output folder.
+
+## `.fmproj` projects
+
+- **Open project (.fmproj)…** validates the file and opens the "What to import from the project" dialog: one checkbox per category that **differs from the Vanilla**, with the count (cards, fusions, duelists, pools…). Only what is ticked is applied; conflicts with what you already edited are listed first.
+- **Extract a project from a mod ISO…** is a separate function: it compares a mod's ISO with the Vanilla and creates a `.fmproj`, without loading the mod.
+- Format: see [docs/FMPROJ.md](docs/FMPROJ.md) (Spanish).
+
+## `.bps` patch and Patcher
+
+The `.bps` is a binary patch (byuu/higan format) made against your Vanilla. The `manifest.json` next to it records the expected base and the SHA-256 of the result. The **Patcher** (`FM_Patcher.exe`) opens the player's Vanilla, checks that it is the right base, applies the patch, verifies the hash and writes the new image. No Python and no need to install this program.
+
+## Repository layout
+
+```
+core/        engine: disc read/write, cards, fusions, drops, starting deck, drop engine, project
+services/    UI-free logic (session, generation, BPS patch, i18n, preferences…)
+webui/       current interface (pywebview): api.py, app.py, static/ (HTML, CSS, JS, font)
+patcher/     patch Patcher (stdlib + tkinter)
+locales/     texts in pt, en and es
+legacy/      old Tk interface, kept for reference (see legacy/README.md)
+assets/      application icon
+tools/       executable build and icon generation
+docs/        documentation
+```
+
+## What changed from the original
+
+This project is a fork of [ZeuskaF/ygo-fm-rom-suite](https://github.com/ZeuskaF/ygo-fm-rom-suite). Compared to it:
+
+1. **New web interface** (pywebview, WebView2) with light/dark themes and PT, EN and ES languages, replacing the Tk interface.
+2. **UI-free `services/` layer** holding the logic that used to be stuck in `gui.py`, used by the new interface (and the old one).
+3. **Always a Vanilla base**, validated by the SHA-256 signature of `SLUS`, `WA_MRG.MRG` and `SU.MRG`; the new flow does not use a mod as the base.
+4. **`.fmproj` projects** (only the differences from the Vanilla, with conflicts): opening with **selective import by category** and **extracting** from a mod ISO as a separate function.
+5. **Generation with optional outputs** (`.bin`+`.cue`, `.iso`, changelog, patch, project), temporary output published only at the end, **image verification** and **cancellation**.
+6. **`.bps` patch + `manifest.json`** (pure-Python BPS, verified by applying it to a copy) and a standalone **Patcher** for players.
+7. **Internationalization** in three languages, with every text in catalogs (`locales/`), including the core's messages.
+8. **PyInstaller packaging** (`tools/build_exe.ps1`), executable self-test (`--selftest`) and third-party notices.
+9. **Title screen, Change preview, Log, Preferences and Danger zone** in the new interface, plus "Equalize categories" and "Equalize weights" in Drops and "Go to first error" in Cards.
+10. **Core compatibility audit:** validation that blocks invalid exports, rewritten drop engine (multiplier 1 to 100), changed-bytes report and description limit.
+11. **Fixes:** the real state is shown when saving a drop, the drop multiplier has a safe fallback value, and others listed in [CHANGELOG.md](CHANGELOG.md).
+12. **Removed:** the two-ISO merge (`core/merger.py`), the command line, the "AI Difficulty/Aggressiveness" field and the starting deck's "+48 weight" button. The per-section "Import from mod…" was replaced by selective import in Project.
+13. **Old Tk interface kept in `legacy/`**, for reference only until 1.0.
+
+## Credits and licenses
+
+- Original project: **ZeuskaF**, [ygo-fm-rom-suite](https://github.com/ZeuskaF/ygo-fm-rom-suite) — MIT license. The original copyright notice is in [LICENSE](LICENSE).
+- This fork was developed by **Iago**, co-authored with **Claude** (Anthropic), as recorded in the commits.
+- **Inter** typeface (SIL Open Font License 1.1) — `webui/static/fonts/OFL.txt`.
+- Third-party components in the executable (pywebview, pythonnet, etc.): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Legal notice
+
+*Yu-Gi-Oh!* and *Yu-Gi-Oh! Forbidden Memories* are trademarks and copyrights of Konami Digital Entertainment and Kazuki Takahashi. This project is independent and non-commercial, aimed at research, preservation and modding. **No ROM, ISO or proprietary game data is distributed here**: use only your own legitimate copy.
