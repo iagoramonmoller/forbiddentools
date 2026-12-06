@@ -183,9 +183,7 @@ const Opponents = (() => {
     const addBtn = UI.button(t("ui.opponents.add"), { kind: "secondary", onclick: addCard });
     const rmBtn = UI.button(t("ui.opponents.remove"), { kind: "secondary", disabled: S.sel == null, onclick: removeCard });
     const normBtn = UI.button(t("ui.opponents.normalize"), { kind: "secondary", onclick: normalize });
-    const impBtn = UI.button(t("ui.opponents.import"), { kind: "secondary", onclick: importDecks });
-    impBtn.classList.add("beige");
-    kids.push(el("div", { class: "toolbar wrap" }, search, addBtn, rmBtn, normBtn, impBtn, refs.apply));
+    kids.push(el("div", { class: "toolbar wrap" }, search, addBtn, rmBtn, normBtn, refs.apply));
     if (!S.pool.rows.length) {
       kids.push(el("div", { class: "panel-scroll" }, Pool.empty(async () => { S.q = ""; S.pool = await Pool.api().opp_pool(S.did, ""); drawRight(); })));
     } else {
@@ -247,14 +245,6 @@ const Opponents = (() => {
     UI.toast("success", r.message);
     await afterEdit(r);
   }
-  async function importDecks() {
-    if (!await Pool.confirm(t("ui.opponents.import_title"), t("ui.opponents.import_body"), t("ui.opponents.import_run"), false)) return;
-    const r = await Pool.api().opp_import("");
-    if (r.cancelled) return;
-    if (!r.ok) { UI.toast("error", r.error); return; }
-    UI.toast("success", t("ui.opponents.import_done", { n: r.count }));
-    S.cpu = null; await refreshAll();
-  }
 
   return { render, headerActions };
 })();
@@ -266,9 +256,7 @@ const Starter = (() => {
 
   function headerActions() {
     refs.count = UI.tag(t("ui.starter.count", { n: 7 }), "accent");
-    const imp = UI.button(t("ui.starter.import"), { kind: "secondary", onclick: importPools });
-    imp.classList.add("beige");
-    return [refs.count, imp, UI.button(t("ui.starter.reset"), { kind: "secondary", onclick: resetVanilla })];
+    return [refs.count, UI.button(t("ui.starter.reset"), { kind: "secondary", onclick: resetVanilla })];
   }
   function render() {
     refs.root = el("div", { class: "panels starter-grid" });
@@ -371,14 +359,6 @@ const Starter = (() => {
     const r = await Pool.api().starter_reset();
     UI.toast("success", r.message);
     S.sel = null; await after(r);
-  }
-  async function importPools() {
-    if (!await Pool.confirm(t("ui.starter.import_title"), t("ui.starter.import_body"), t("ui.starter.import_run"), false)) return;
-    const r = await Pool.api().starter_import("");
-    if (r.cancelled) return;
-    if (!r.ok) { UI.toast("error", r.error); return; }
-    UI.toast("success", r.message);
-    await after(r);
   }
 
   return { render, headerActions };

@@ -462,6 +462,3 @@ def weight_from_pct(db, pool_index: int, pct_text: str) -> Optional[int]:
 def pct_invalid_text() -> str:
     return msg("ui.starter.pct_invalid")
 
-
-def import_none_text() -> str:
-    return msg("ui.starter.import_none")

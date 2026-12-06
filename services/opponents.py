@@ -225,7 +225,3 @@ def add_to_pool(duelist, card_text: str, weight_text: str) -> PoolEdit:
         return PoolEdit(False, Issue("opp.weight_invalid", {"max": POOL_TARGET_SUM}))
     return set_pool_weight(duelist, cid, str(w))
 
-
-def import_log_line(count: int, path: str) -> str:
-    import os
-    return msg("ui.opponents.log_import", n=count, file=os.path.basename(path))

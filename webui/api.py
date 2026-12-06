@@ -677,19 +677,6 @@ class Api:
         return {"count": v.count, "shown": len(v.rows),
                 "rows": [{"a": r.a, "b": r.b, "result": r.result, "atk": r.atk, "name_a": r.name_a, "name_b": r.name_b, "name_r": r.name_r} for r in v.rows]}
 
-    def opp_import(self, path: str = "") -> Dict[str, Any]:
-        """Importa el pool Deck de los 39 duelistas desde una ISO de mod (sin ruta, abre el selector de archivos)."""
-        path = path or self.choose_iso() or ""
-        if not path:
-            return {"ok": False, "cancelled": True, "error": ""}
-        try:
-            n = opp_svc.import_decks_from_mod(self._session.drop_db, path)
-        except Exception as e:  # noqa: BLE001 - se muestra el motivo en la página
-            return {"ok": False, "cancelled": False, "error": str(e) or e.__class__.__name__}
-        self._log_line(opp_svc.import_log_line(n, path))
-        self._touch()
-        return {"ok": True, "cancelled": False, "error": "", "count": n}
-
     # ------------------------------------------------------------------ pantalla Drops
     def drops_overview(self) -> Dict[str, Any]:
         s = self._session
@@ -858,22 +845,6 @@ class Api:
         if w is None:
             return {"ok": False, "error": starter_svc.pct_invalid_text()}
         return {"ok": True, "error": "", "weight": w, "resulting": w, "target": 2048}
-
-    def starter_import(self, path: str = "") -> Dict[str, Any]:
-        """Importa los pools del baralho inicial de una ISO de mod (sin ruta, abre el selector de archivos)."""
-        path = path or self.choose_iso() or ""
-        if not path:
-            return {"ok": False, "cancelled": True, "error": ""}
-        try:
-            n = starter_svc.import_from_disc(self._session.starter_deck_db, path)
-        except Exception as e:  # noqa: BLE001
-            return {"ok": False, "cancelled": False, "error": str(e) or e.__class__.__name__}
-        if n <= 0:
-            return {"ok": False, "cancelled": False, "error": starter_svc.import_none_text()}
-        message = starter_svc.imported_message(n, path)
-        self._log_line(message)
-        self._touch()
-        return {"ok": True, "cancelled": False, "error": "", "count": n, "message": message, "pools": self.starter_pools()}
 
     # ------------------------------------------------------------------ cierre de la ventana
     def request_close(self) -> bool:
