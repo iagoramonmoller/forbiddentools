@@ -164,5 +164,472 @@
     "detail"
    ]
   ]
+ ],
+ "core": [
+  [
+   "^Carta #(\\d+): no existe en la Vanilla \\(carta nueva\\); no se guarda\\.$",
+   "core.proj_card_new",
+   [
+    "id"
+   ]
+  ],
+  [
+   "^Cambio de tipo/clase en (\\d+) carta\\(s\\) \\(p\\. ej\\. #(\\d+)\\): la suite bloquea esa edición, así que no se guarda en el proyecto\\.$",
+   "core.proj_card_locked",
+   [
+    "n",
+    "id"
+   ]
+  ],
+  [
+   "^Carta (\\d+): campo «(.+?)» desconocido o bloqueado; se ignora\\.$",
+   "core.proj_card_field",
+   [
+    "id",
+    "field"
+   ]
+  ],
+  [
+   "^El proyecto pedía el motor «Vanilla X5 original», que ya no se ofrece: se usa el motor de la suite con multiplicador x5\\.$",
+   "core.proj_x5_gone",
+   []
+  ],
+  [
+   "^Hay ediciones de cartas pero no hay base de cartas cargada: se omiten\\.$",
+   "core.proj_no_cards",
+   []
+  ],
+  [
+   "^Carta #(\\d+) no existe en la base cargada; se omite\\.$",
+   "core.proj_card_missing",
+   [
+    "id"
+   ]
+  ],
+  [
+   "^Hay ediciones de fusiones pero no hay base de fusiones cargada: se omiten\\.$",
+   "core.proj_no_fusions",
+   []
+  ],
+  [
+   "^Fusión (.+?)\\+(.+?)→(.+?): la tabla no admitió la entrada \\(¿sin espacio\\?\\)\\.$",
+   "core.proj_fusion_full",
+   [
+    "a",
+    "b",
+    "new"
+   ]
+  ],
+  [
+   "^Hay ediciones de drops/mazos pero no hay base de drops cargada: se omiten\\.$",
+   "core.proj_no_drops",
+   []
+  ],
+  [
+   "^Hay ediciones del mazo inicial pero no hay base cargada: se omiten\\.$",
+   "core.proj_no_starter",
+   []
+  ],
+  [
+   "^Pool de mazo inicial (.+?) no existe; se omite\\.$",
+   "core.proj_pool_missing",
+   [
+    "idx"
+   ]
+  ],
+  [
+   "^Hay ediciones de campos de duelo pero no hay base de campos: se omiten\\.$",
+   "core.proj_no_fields",
+   []
+  ],
+  [
+   "^Hay arte de cartas pero no hay base de gráficos: se omite\\.$",
+   "core.proj_no_art_db",
+   []
+  ],
+  [
+   "^Pillow no está instalado: no se puede cargar el arte del proyecto\\.$",
+   "core.proj_no_pillow_art",
+   []
+  ],
+  [
+   "^Pillow no está instalado: no se puede cargar la tela inicial del proyecto\\.$",
+   "core.proj_no_pillow_title",
+   []
+  ],
+  [
+   "^Pillow no está instalado: no se puede cargar el fondo de la tela inicial\\.$",
+   "core.proj_no_pillow_bg",
+   []
+  ],
+  [
+   "^No se pudo validar el resultado: (.*)$",
+   "core.proj_validate_failed",
+   [
+    "detail"
+   ]
+  ],
+  [
+   "^(\\d+) rango\\(s\\) de bytes \\((\\d+) bytes\\) sin función conocida en la suite \\(p\\. ej\\. código de IA del mod\\)\\. NO están en el proyecto\\.$",
+   "core.proj_unmapped",
+   [
+    "n",
+    "total"
+   ]
+  ],
+  [
+   "^Motor Vanilla X5 original detectado: se mapea al motor de la suite con multiplicador x5\\.$",
+   "core.proj_note_x5",
+   []
+  ],
+  [
+   "^Motor de drops no reconocido \\((.+?)\\): no se puede reproducir con el motor de la suite; el proyecto no lo incluye \\(x1\\)\\.$",
+   "core.proj_note_engine",
+   [
+    "state"
+   ]
+  ],
+  [
+   "^Hay un parche de código desconocido en SLUS 0x([0-9A-Fa-f]+) \\(0x([0-9A-Fa-f]+)\\); no se guarda\\.$",
+   "core.proj_note_starchip",
+   [
+    "off",
+    "word"
+   ]
+  ],
+  [
+   "^La tabla atan \\(libgte\\) del ejecutable no es la vanilla; el proyecto no la guarda \\(puede restaurarse a vanilla al compilar\\)\\.$",
+   "core.proj_note_atan",
+   []
+  ],
+  [
+   "^No se pudo guardar el proyecto: (.*)$",
+   "core.proj_err_save",
+   [
+    "detail"
+   ]
+  ],
+  [
+   "^No se pudo leer el proyecto: (.*)$",
+   "core.proj_err_read",
+   [
+    "detail"
+   ]
+  ],
+  [
+   "^(.+?): formato inválido\\.$",
+   "core.proj_err_format",
+   [
+    "section"
+   ]
+  ],
+  [
+   "^(.+?): carta (.+?) fuera de rango \\(1-(\\d+)\\)\\.$",
+   "core.proj_err_range",
+   [
+    "section",
+    "card",
+    "max"
+   ]
+  ],
+  [
+   "^(.+?): peso inválido para la carta (.+?) \\(debe ser \\[de, a\\] entre 0 y (\\d+)\\)\\.$",
+   "core.proj_err_weight",
+   [
+    "section",
+    "card",
+    "max"
+   ]
+  ],
+  [
+   "^El archivo no es un proyecto de la suite \\(\\.fmproj\\)\\.$",
+   "core.proj_err_not_project",
+   []
+  ],
+  [
+   "^Versión de formato inválida\\.$",
+   "core.proj_err_version",
+   []
+  ],
+  [
+   "^El proyecto usa el formato v(\\d+), más nuevo que el que entiende esta suite \\(v(\\d+)\\)\\. Actualiza la suite\\.$",
+   "core.proj_err_newer",
+   [
+    "v",
+    "cur"
+   ]
+  ],
+  [
+   "^Falta la sección «(.+?)»\\.$",
+   "core.proj_err_section",
+   [
+    "sec"
+   ]
+  ],
+  [
+   "^cards: entrada inválida (.+?)\\.$",
+   "core.proj_err_card_entry",
+   [
+    "cid"
+   ]
+  ],
+  [
+   "^Carta (.+?)\\.(.+?): debe ser \\[de, a\\]\\.$",
+   "core.proj_err_card_pair",
+   [
+    "cid",
+    "field"
+   ]
+  ],
+  [
+   "^fusions\\.(.+?): fila inválida (.+)\\.$",
+   "core.proj_err_fusion_row",
+   [
+    "kind",
+    "row"
+   ]
+  ],
+  [
+   "^drops: duelista inválido (.+?)\\.$",
+   "core.proj_err_drop_duelist",
+   [
+    "id"
+   ]
+  ],
+  [
+   "^drops: pool desconocido (.+?)\\.$",
+   "core.proj_err_drop_pool",
+   [
+    "pool"
+   ]
+  ],
+  [
+   "^deck_pools: duelista inválido (.+?)\\.$",
+   "core.proj_err_deck_duelist",
+   [
+    "id"
+   ]
+  ],
+  [
+   "^starter: pool inválido (.+?)\\.$",
+   "core.proj_err_starter_pool",
+   [
+    "idx"
+   ]
+  ],
+  [
+   "^starter\\[(.+?)\\]\\.draws: debe ser \\[de, a\\]\\.$",
+   "core.proj_err_starter_draws",
+   [
+    "idx"
+   ]
+  ],
+  [
+   "^title_background: opciones inválidas \\(seamless 0-256, prebrighten numérico\\)\\.$",
+   "core.proj_err_title_bg",
+   []
+  ],
+  [
+   "^Falta el recurso «(.+?)» dentro del proyecto\\.$",
+   "core.proj_err_asset",
+   [
+    "ref"
+   ]
+  ],
+  [
+   "^Falta o recurso «(.+?)» dentro do projeto\\.$",
+   "core.proj_err_asset",
+   [
+    "ref"
+   ]
+  ],
+  [
+   "^art: carta inválida (.+?)\\.$",
+   "core.proj_err_art_card",
+   [
+    "cid"
+   ]
+  ],
+  [
+   "^art_raw: formato inválido\\.$",
+   "core.proj_err_art_raw",
+   []
+  ],
+  [
+   "^art_raw: carta inválida (.+?)\\.$",
+   "core.proj_err_art_raw_card",
+   [
+    "cid"
+   ]
+  ],
+  [
+   "^art_raw\\[(.+?)\\]: deve ter «mini» e/ou «large»\\.$",
+   "core.proj_err_art_raw_kind",
+   [
+    "cid"
+   ]
+  ],
+  [
+   "^art_raw\\[(.+?)\\]\\.(.+?): tamanho (\\d+) em vez de (\\d+) bytes\\.$",
+   "core.proj_err_art_raw_size",
+   [
+    "cid",
+    "kind",
+    "got",
+    "want"
+   ]
+  ],
+  [
+   "^engine: formato inválido\\.$",
+   "core.proj_err_engine",
+   []
+  ],
+  [
+   "^engine\\.drop_multiplier debe estar entre 1 y 100\\.$",
+   "core.proj_err_mult",
+   []
+  ],
+  [
+   "^engine\\.starchip_bonus fuera de rango \\(0-32767\\)\\.$",
+   "core.proj_err_bonus",
+   []
+  ],
+  [
+   "^El archivo no contiene project\\.json: no es un proyecto de la suite\\.$",
+   "core.proj_err_no_json",
+   []
+  ],
+  [
+   "^SU\\.MRG demasiado corto \\((\\d+) B\\); se esperan >= (\\d+)$",
+   "core.conv_su_short",
+   [
+    "n",
+    "min"
+   ]
+  ],
+  [
+   "^El sector 114 de SU\\.MRG no tiene el layout retail del título \\(7 tiras de logo \\+ PUSH START \\+ \\(c\\)\\); se aborta para no corromper el atlas\\.$",
+   "core.conv_layout",
+   []
+  ],
+  [
+   "^Archivo demasiado corto para el atlas$",
+   "core.conv_atlas_short",
+   []
+  ],
+  [
+   "^solo filas 240\\.\\.245 estan en SU\\.MRG 96-97$",
+   "core.conv_rows",
+   []
+  ],
+  [
+   "^Pillow es necesario para abrir PNG/JPG \\(pip install Pillow\\)$",
+   "core.conv_pillow",
+   []
+  ],
+  [
+   "^imagen \\((\\d+), (\\d+)\\) != \\((\\d+), (\\d+)\\)$",
+   "core.conv_size",
+   [
+    "w",
+    "h",
+    "ww",
+    "wh"
+   ]
+  ],
+  [
+   "^la imagen debe ser (\\d+)x(\\d+), no (\\d+)x(\\d+)$",
+   "core.conv_pic_size",
+   [
+    "ww",
+    "wh",
+    "w",
+    "h"
+   ]
+  ],
+  [
+   "^WA_MRG demasiado corto$",
+   "core.conv_wa_short",
+   []
+  ],
+  [
+   "^SU\\.MRG demasiado corto para el tile del fondo$",
+   "core.conv_bg_su_short",
+   []
+  ],
+  [
+   "^El tile o la CLUT 244 de SU\\.MRG estan vacios: no es el layout retail del fondo\\.$",
+   "core.conv_bg_empty",
+   []
+  ],
+  [
+   "^el fondo debe ser (\\d+)x(\\d+), no (\\d+)x(\\d+)$",
+   "core.conv_bg_size",
+   [
+    "ww",
+    "wh",
+    "w",
+    "h"
+   ]
+  ],
+  [
+   "^prebrighten debe estar entre 0 y 1$",
+   "core.conv_bg_pre",
+   []
+  ],
+  [
+   "^la imagen es totalmente transparente: no hay fondo que grabar$",
+   "core.conv_bg_transparent",
+   []
+  ],
+  [
+   "^WA_MRG demasiado corto para el paquete del fondo \\(8135\\.\\.8151\\)$",
+   "core.conv_bg_wa_short",
+   []
+  ],
+  [
+   "^Costura suavizada: (\\d+) px a cada lado; salto en el borde ([\\d.]+) -> ([\\d.]+)/31\\.$",
+   "core.conv_seam_done",
+   [
+    "px",
+    "before",
+    "after"
+   ]
+  ],
+  [
+   "^Pre-aclarado x([\\d.]+): ([\\d.]+)% de los pixeles llegan al maximo \\(31\\) en algun canal y no se pueden compensar del todo\\.$",
+   "core.conv_prebright",
+   [
+    "x",
+    "pct"
+   ]
+  ],
+  [
+   "^Pantalla: el tile se ve en x=0\\.\\.255 y su columna 0\\.\\.63 se repite en x=256\\.\\.319; solo se usan las filas 0\\.\\.239; las columnas 63/127/191/255 del tile casi no se ven \\(63 pasos de texel por cada 64 px\\)\\.$",
+   "core.conv_screen_note",
+   []
+  ],
+  [
+   "^El ejecutable base ya tiene un motor de drops distinto \\(p\\. ej\\. Vanilla X5\\) o código en la zona 0x801AAC40\\. No se aplica el motor para no romper esa base\\.$",
+   "core.eng_foreign",
+   []
+  ],
+  [
+   "^El ejecutable base no está en estado vanilla en los puntos que usa el motor del Vanilla X5 \\(ya tiene otro motor o cambios allí\\)\\. No se instala para no romper esa base\\.$",
+   "core.eng_x5_base",
+   []
+  ],
+  [
+   "^La zona vanilla embebida de las arenas no coincide con su sha1\\.$",
+   "core.eng_arena_sha",
+   []
+  ],
+  [
+   "^ISO base no encontrada: (.*)$",
+   "core.err_base_missing",
+   [
+    "path"
+   ]
+  ]
  ]
 }

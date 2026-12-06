@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional
 from core import project as P
 from services import restore as restore_svc
 from services import vanilla
+from services.core_text import local, local_all
 from services.i18n import msg, t
 from services.session import SuiteSession
 from services.title import TitleState
@@ -188,7 +189,7 @@ class ProjectFlow:
             return {"ok": False, "motivo": "cancelled", "esperado": list(vanilla.VANILLA_SIGNATURES), "encontrado": None, "path": path}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "motivo": "read_error", "esperado": list(vanilla.VANILLA_SIGNATURES), "encontrado": None,
-                    "path": path, "error": str(exc)}
+                    "path": path, "error": local(exc)}
 
     # ------------------------------------------------------------------ guardar
     def save_project(self, path: str) -> Dict[str, Any]:
@@ -206,12 +207,12 @@ class ProjectFlow:
                 proj.data["mod_version"] = self.mod_version
             out = P.save_project(path, proj)
         except P.ProjectError as exc:
-            return {"ok": False, "motivo": "write_error", "error": str(exc)}
+            return {"ok": False, "motivo": "write_error", "error": local(exc)}
         except OSError as exc:
-            return {"ok": False, "motivo": "write_error", "error": str(exc)}
+            return {"ok": False, "motivo": "write_error", "error": local(exc)}
         self.project_path = out
         self.mark_clean()
-        return {"ok": True, "path": out, "summary": proj.summary(), "warnings": list(warns)}
+        return {"ok": True, "path": out, "summary": proj.summary(), "warnings": local_all(warns)}
 
     # ------------------------------------------------------------------ abrir (vista previa + aplicar)
     def open_preview(self, path: str) -> Dict[str, Any]:
@@ -221,7 +222,7 @@ class ProjectFlow:
         try:
             proj = P.load_project(path)
         except P.ProjectError as exc:
-            return {"ok": False, "motivo": "invalid_project", "error": str(exc)}
+            return {"ok": False, "motivo": "invalid_project", "error": local(exc)}
         want = proj.data.get("base", {})
         got = {"slus_sha256": self.signature["slus"], "wa_mrg_sha256": self.signature["wa"]}
         mismatch = None
@@ -341,11 +342,11 @@ class ProjectFlow:
         except ValueError:
             return {"ok": False, "motivo": "not_an_image", "quien": "mod"}
         except (P.ProjectError, OSError) as exc:
-            return {"ok": False, "motivo": "write_error", "error": str(exc)}
+            return {"ok": False, "motivo": "write_error", "error": local(exc)}
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "motivo": "read_error", "error": str(exc), "quien": "mod"}
+            return {"ok": False, "motivo": "read_error", "error": local(exc), "quien": "mod"}
         return {"ok": True, "path": out, "summary": proj.summary(), "complete": rep.complete,
-                "warnings": list(rep.warnings) + [str(msg(k, **prm)) for k, prm in rep.notes], "unmapped": len(rep.unmapped),
+                "warnings": local_all(rep.warnings) + [str(msg(k, **prm)) for k, prm in rep.notes], "unmapped": len(rep.unmapped),
                 "unmapped_bytes": sum(r["size"] for r in rep.unmapped), "engine_state": rep.engine_state,
                 "mult": proj.engine["drop_multiplier"]}
 
@@ -365,20 +366,20 @@ class ProjectFlow:
         try:
             res = self.session.build(out_path, progress_cb=progress_cb, warning_cb=ask, extra=extra)
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "motivo": "build_error", "error": str(exc)}
+            return {"ok": False, "motivo": "build_error", "error": local(exc)}
         if getattr(res, "aborted", False):
             return {"ok": False, "motivo": "warnings", "warnings": warned}
         if getattr(res, "blocked", False):
-            return {"ok": False, "motivo": "blocked", "issues": list(getattr(res, "errors", []))}
+            return {"ok": False, "motivo": "blocked", "issues": local_all(getattr(res, "errors", []))}
         if not getattr(res, "success", False):
-            return {"ok": False, "motivo": "build_error", "error": "; ".join(str(e) for e in getattr(res, "errors", []))}
+            return {"ok": False, "motivo": "build_error", "error": "; ".join(local_all(getattr(res, "errors", [])))}
         return {"ok": True, "iso": res.output_iso, "bin": getattr(res, "output_bin", ""), "cue": res.output_cue,
                 "changelog": res.output_changelog, "warnings": warned}
 
 
 def _clean_warnings(items: List[str]) -> List[str]:
     """Sin el aviso de los campos de duelo: el diálogo de proyecto antiguo ya lo explica."""
-    return [w for w in items if "duelo" not in w.lower()]
+    return local_all(w for w in items if "duelo" not in w.lower())
 
 
 def file_types(kind: str):

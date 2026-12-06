@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from core.changelog import diff_structured, render_pre_changelog
 from services import engine as engine_svc
+from services.core_text import local, local_all
 from services.i18n import msg
 from services.session import SuiteSession
 
@@ -180,7 +181,7 @@ def simulate(session: SuiteSession, extra: Optional[Dict[str, Any]] = None) -> D
     try:
         res = DiscRecompiler.build(**params)
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "reason": "error", "error": str(exc) or exc.__class__.__name__}
+        return {"ok": False, "reason": "error", "error": local(str(exc) or exc.__class__.__name__)}
     totals: Dict[tuple, int] = {}
     for r in res.diff_report:
         k = (r["owner"], r["file"])
@@ -189,7 +190,7 @@ def simulate(session: SuiteSession, extra: Optional[Dict[str, Any]] = None) -> D
               "state": "warning" if owner == "INESPERADO" else "ok"}
              for (owner, fname), n in sorted(totals.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
     return {"ok": not res.blocked, "reason": "blocked" if res.blocked else "", "error": "",
-            "rows": table, "errors": [str(e) for e in res.errors], "warnings": [str(w) for w in res.warnings],
+            "rows": table, "errors": local_all(res.errors), "warnings": local_all(res.warnings),
             "engine_status": res.engine_status or "", "multiplier": params["drop_multiplier"],
             "title_applied": bool(res.title_screen_applied)}
 

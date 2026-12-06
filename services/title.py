@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 from core import title_background as tb
 from core import title_screen as ts
 from core.cdrom import PS1DiscImage
+from services.core_text import local, local_all
 from services.i18n import msg
 
 LOGO_FITS = ("stretch", "contain", "none")
@@ -93,9 +94,9 @@ class TitleState:
                       "menu": _png(ts.render_preview(su, res, menu=True)),
                       "mask": _png(ts.mask_overlay(pic, parts))}
         except (RuntimeError, ValueError, OSError) as exc:
-            return {"ok": False, "error": str(exc) or exc.__class__.__name__}
+            return {"ok": False, "error": local(str(exc) or exc.__class__.__name__)}
         except Exception as exc:  # noqa: BLE001  (layout ajeno, imagen inválida...)
-            return {"ok": False, "error": str(exc) or exc.__class__.__name__}
+            return {"ok": False, "error": local(str(exc) or exc.__class__.__name__)}
         self.logo_path, self.logo_fit, self.logo_dither, self.logo_write_wa = path, fit, bool(dither), bool(write_wa)
         self.logo_name = name or os.path.basename(path)
         self.logo_picture, self.logo_result = pic, res
@@ -105,7 +106,7 @@ class TitleState:
         if res.lost_pixels:
             x0, y0, x1, y1 = res.lost_bbox
             warnings.append(str(msg("title.lost_pixels", n=res.lost_pixels, x0=x0, y0=y0, x1=x1, y1=y1)))
-        warnings += [str(w) for w in res.warnings]
+        warnings += local_all(res.warnings)
         self.logo_frames = frames
         self.logo_report = {"warnings": warnings, "colours": res.colours_used, "lost_pixels": res.lost_pixels, "lost_pct": lost_pct}
         return {"ok": True, "error": "", "frames": frames, "warnings": warnings, "colours": res.colours_used,
@@ -162,12 +163,12 @@ class TitleState:
                       "menu": _png(tb.render_background_preview(su, res, logo, menu=True)),
                       "tiling": _png(tb.render_background_preview(su, res, None, gradient=False, mark_repeat=True))}
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": str(exc) or exc.__class__.__name__}
+            return {"ok": False, "error": local(str(exc) or exc.__class__.__name__)}
         self.bg_path, self.bg_fit, self.bg_dither, self.bg_prebrighten, self.bg_seam, self.bg_write_wa = path, fit, dither, pre, seam_v, wa
         self.bg_spec = tb.BackgroundSpec(picture=pic, dither=dither, prebrighten=pre, seamless=seam_v, write_wa=wa)
         self.bg_name = name or os.path.basename(path)
         self.bg_result = res
-        warnings = [str(w) for w in res.warnings] + [str(n) for n in res.notes]
+        warnings = local_all(res.warnings) + local_all(res.notes)
         self.bg_frames = frames
         self.bg_report = {"warnings": warnings, "colours": res.colours_used}
         return {"ok": True, "error": "", "frames": frames, "warnings": warnings, "colours": res.colours_used,

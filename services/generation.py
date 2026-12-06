@@ -8,7 +8,6 @@ La compilación escribe en una carpeta temporal dentro de la carpeta de salida y
 parche, si se pidieron) mueve los archivos a su sitio con ``os.replace``: un fallo o una cancelación no dejan nada a medias.
 """
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -38,36 +37,9 @@ PATCH_DIR_SUFFIX = "_patch"
 _BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 IMAGE_EXTS = (".bin", ".iso")
 
-# Patrones de los mensajes en español del núcleo -> clave del catálogo: datos en core_patterns.json (no son texto de interfaz).
-with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "core_patterns.json"), encoding="utf-8") as _fh:
-    _PATTERNS = json.load(_fh)
-_WARNINGS = tuple((p, k, tuple(n)) for p, k, n in _PATTERNS["warnings"])
-_TITLE_DETAILS = tuple((p, k, tuple(n)) for p, k, n in _PATTERNS["title_details"])
-_ERRORS = tuple((p, k, tuple(n)) for p, k, n in _PATTERNS["errors"])
-# Una entrada por clave con la llamada literal a msg(): así el catálogo sabe qué claves usa el código.
-_RENDER = {
-    "gen.warn_danger_import": lambda p: msg("gen.warn_danger_import", **p),
-    "gen.warn_danger_starchip": lambda p: msg("gen.warn_danger_starchip", **p),
-    "gen.warn_danger_8bit": lambda p: msg("gen.warn_danger_8bit", **p),
-    "gen.warn_engine_unknown": lambda p: msg("gen.warn_engine_unknown", **p),
-    "gen.warn_arena_remove": lambda p: msg("gen.warn_arena_remove", **p),
-    "gen.warn_arena_busy": lambda p: msg("gen.warn_arena_busy", **p),
-    "gen.warn_engine_conflict": lambda p: msg("gen.warn_engine_conflict", **p),
-    "gen.warn_validation": lambda p: msg("gen.warn_validation", **p),
-    "gen.warn_wa_tile": lambda p: msg("gen.warn_wa_tile", **p),
-    "gen.warn_title": lambda p: msg("gen.warn_title", **p),
-    "gen.warn_title_bg": lambda p: msg("gen.warn_title_bg", **p),
-    "gen.title_lost": lambda p: msg("gen.title_lost", **p),
-    "gen.title_colors_tile": lambda p: msg("gen.title_colors_tile", **p),
-    "gen.title_colors": lambda p: msg("gen.title_colors", **p),
-    "gen.title_transparent": lambda p: msg("gen.title_transparent", **p),
-    "gen.title_seam": lambda p: msg("gen.title_seam", **p),
-    "gen.title_dark": lambda p: msg("gen.title_dark", **p),
-    "gen.title_saturate": lambda p: msg("gen.title_saturate", **p),
-    "gen.err_disk": lambda p: msg("gen.err_disk", **p),
-    "gen.err_validation": lambda p: msg("gen.err_validation", **p),
-    "gen.err_no_su": lambda p: msg("gen.err_no_su", **p),
-}
+# Patrones y traducción del texto del núcleo: services/core_text.py (se reexportan aquí por compatibilidad).
+from services.core_text import translate, translate_error  # noqa: E402,F401
+
 _AREA_ROUTES = (
     ("validation.collect_export_errors_1", "engine"),
     ("validation.collect_export_errors_3", "cards"),
@@ -75,33 +47,6 @@ _AREA_ROUTES = (
     ("validation.starter_deck_problems_1", "starter"),
     ("validation.pool_sum_problems_3", "drops"),
 )
-
-
-def _params(names, groups) -> Dict[str, Any]:
-    return {n: g for n, g in zip(names, groups) if n != "_"}
-
-
-def translate(text: str, table=_WARNINGS) -> Dict[str, Any]:
-    """Texto de un aviso/error del núcleo en el idioma activo. ``mapped`` False = patrón desconocido (se deja el original).
-
-    Los avisos del conversor de la pantalla inicial llevan un prefijo y un detalle: el prefijo siempre se traduce y el
-    detalle solo si se conoce (si no, ``mapped`` es False y el detalle queda tal cual)."""
-    raw = str(text)
-    for pattern, key, names in table:
-        m = re.match(pattern, raw)
-        if not m:
-            continue
-        params = _params(names, m.groups())
-        mapped = True
-        if key in ("gen.warn_title", "gen.warn_title_bg"):
-            inner = translate(params["detail"], _TITLE_DETAILS)
-            params["detail"], mapped = inner["text"], inner["mapped"]
-        return {"text": str(_RENDER[key](params)), "raw": raw, "mapped": mapped}
-    return {"text": raw, "raw": raw, "mapped": False}
-
-
-def translate_error(text: str) -> Dict[str, Any]:
-    return translate(text, _ERRORS)
 
 
 def stage_for(progress: float) -> str:
