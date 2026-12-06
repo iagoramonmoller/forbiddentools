@@ -1270,5 +1270,20 @@
   "ui.drops.miss_clipped": "⚠ In {n} pool(s) the requested weight does not fit and will be reduced.",
   "ui.drops.miss_fixed": "{n} pool(s) do not sum to 2048 today: they will be adjusted to 2048.",
   "ui.drops.miss_apply": "Apply to ticked cards",
-  "ui.drops.toast_miss": "{cards} missing card(s) distributed: {added} new entr(ies). The pools were renormalized to 2048. Use “Undo” to go back."
+  "ui.drops.toast_miss": "{cards} missing card(s) distributed: {added} new entr(ies). The pools were renormalized to 2048. Use “Undo” to go back.",
+  "ui.starter.pool_name_0": "Minor monsters",
+  "ui.starter.pool_name_1": "Mid monsters",
+  "ui.starter.pool_name_2": "Major monsters",
+  "ui.starter.pool_name_3": "Key monsters / bosses",
+  "ui.starter.pool_name_4": "Clearing spells",
+  "ui.starter.pool_name_5": "Field spells",
+  "ui.starter.pool_name_6": "Equip spells",
+  "ui.starter.draws_one": "{n} draw",
+  "ui.starter.draws_other": "{n} draws",
+  "ui.starter.distinct_one": "{n} distinct card",
+  "ui.starter.distinct_other": "{n} distinct cards",
+  "ui.starter.draws_head_one": "Draws {n} card per deck",
+  "ui.starter.draws_head_other": "Draws {n} cards per deck",
+  "ui.starter.total": "Starting deck: {parts} = {n} cards",
+  "ui.starter.total_bad": "{parts} = {n} cards: the game requires 40"
 }

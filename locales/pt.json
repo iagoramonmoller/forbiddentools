@@ -1270,5 +1270,20 @@
   "ui.drops.miss_clipped": "⚠ Em {n} pool(s) o peso pedido não cabe e será reduzido.",
   "ui.drops.miss_fixed": "{n} pool(s) hoje não somam 2048: serão ajustados para 2048.",
   "ui.drops.miss_apply": "Aplicar às cartas marcadas",
-  "ui.drops.toast_miss": "{cards} carta(s) ausente(s) distribuída(s): {added} entrada(s) nova(s). Os pools foram renormalizados para 2048. Use «Desfazer» para voltar."
+  "ui.drops.toast_miss": "{cards} carta(s) ausente(s) distribuída(s): {added} entrada(s) nova(s). Os pools foram renormalizados para 2048. Use «Desfazer» para voltar.",
+  "ui.starter.pool_name_0": "Monstros menores",
+  "ui.starter.pool_name_1": "Monstros médios",
+  "ui.starter.pool_name_2": "Monstros maiores",
+  "ui.starter.pool_name_3": "Monstros-chave / chefes",
+  "ui.starter.pool_name_4": "Magias de limpeza",
+  "ui.starter.pool_name_5": "Magias de campo",
+  "ui.starter.pool_name_6": "Magias de equipamento",
+  "ui.starter.draws_one": "{n} sorteio",
+  "ui.starter.draws_other": "{n} sorteios",
+  "ui.starter.distinct_one": "{n} carta distinta",
+  "ui.starter.distinct_other": "{n} cartas distintas",
+  "ui.starter.draws_head_one": "Sorteia {n} carta por baralho",
+  "ui.starter.draws_head_other": "Sorteia {n} cartas por baralho",
+  "ui.starter.total": "Baralho inicial: {parts} = {n} cartas",
+  "ui.starter.total_bad": "{parts} = {n} cartas: o jogo exige 40"
 }

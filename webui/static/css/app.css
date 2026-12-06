@@ -256,6 +256,10 @@ ul.plain.small { font-size: 12px; }
 .d-item:hover { background: var(--soft); }
 .d-item.selected { background: var(--selected); font-weight: 600; }
 .d-item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-item .d-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-item .d-sub { display: block; color: var(--text-2); font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pool-total { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-soft); font-size: 12px; font-weight: 600; color: var(--text-2); }
+.pool-total.bad { color: var(--error); }
 .d-item .num, .d-item .pool-state { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .d-item .pool-state.edited { color: var(--accent); }
 .warn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn-text); flex: none; }

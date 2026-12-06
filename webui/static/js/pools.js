@@ -276,18 +276,29 @@ const Starter = (() => {
     if (!S.data.rows.some(r => r.id === S.sel)) S.sel = S.data.rows.length ? S.data.rows[0].id : null;
     drawLeft(); drawRight();
   }
+  /* «Pool N · conteúdo»: o nome do conteúdo vem do POOL_METADATA do núcleo, mapeado por índice (textos só em locales/). */
+  function poolName(i) {
+    return [t("ui.starter.pool_name_0"), t("ui.starter.pool_name_1"), t("ui.starter.pool_name_2"), t("ui.starter.pool_name_3"),
+      t("ui.starter.pool_name_4"), t("ui.starter.pool_name_5"), t("ui.starter.pool_name_6")][i] || "";
+  }
+  const poolTitle = (i) => t("ui.starter.pool_n", { n: i }) + " · " + poolName(i);
   function drawLeft() {
+    const total = S.pools.reduce((a, p) => a + p.draws, 0);
+    const parts = S.pools.map(p => p.draws).join(" + ");
     refs.left.replaceChildren(el("div", { class: "panel-head" }, el("h2", {}, t("ui.starter.pools"))),
       el("div", { class: "panel-scroll duelist-list" }, S.pools.map(p => el("button", { type: "button", class: "d-item" + (p.index === S.pool ? " selected" : ""), "data-pool": p.index,
         onclick: async () => { S.pool = p.index; S.q = ""; S.sel = null; await loadPool(); } },
-        el("span", { class: "grow" }, t("ui.starter.pool_n", { n: p.index })),
-        el("span", { class: "pool-state" + (p.edited ? " edited" : "") }, t(p.edited ? "ui.starter.edited" : "ui.starter.vanilla"))))));
+        el("span", { class: "grow" }, el("span", { class: "d-title" }, poolTitle(p.index)),
+          el("span", { class: "d-sub" }, plural(p.draws, "ui.starter.draws_one", "ui.starter.draws_other") + " · " + plural(p.cards, "ui.starter.distinct_one", "ui.starter.distinct_other"))),
+        el("span", { class: "pool-state" + (p.edited ? " edited" : "") }, t(p.edited ? "ui.starter.edited" : "ui.starter.vanilla"))))),
+      el("div", { class: "pool-total" + (total === 40 ? "" : " bad"), id: "st-total" }, t(total === 40 ? "ui.starter.total" : "ui.starter.total_bad", { parts, n: total })));
   }
   const current = () => (S.data ? S.data.rows.find(r => r.id === S.sel) : null);
 
   function drawRight() {
     const keep = refs.body ? refs.body.scrollTop : 0;
-    const head = el("div", { class: "panel-head" }, el("h2", { class: "big" }, t("ui.starter.pool_n", { n: S.pool })), Pool.sumTag(S.data));
+    const head = el("div", { class: "panel-head" }, el("div", {}, el("h2", { class: "big" }, poolTitle(S.pool)),
+      el("div", { class: "muted draws-head" }, plural(S.data.draws, "ui.starter.draws_head_one", "ui.starter.draws_head_other"))), Pool.sumTag(S.data));
     const search = UI.field("", { type: "search", id: "st-q", placeholder: t("ui.pool.search_in_pool"), value: S.q,
       oninput: debounce(async (e) => { S.q = e.target.value; await loadPool(); document.getElementById("st-q").focus(); }, 160) });
     const row = current();
