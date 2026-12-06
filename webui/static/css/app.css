@@ -246,12 +246,17 @@ ul.plain.small { font-size: 12px; }
 .all-table tfoot th, .all-table tfoot td { position: sticky; bottom: 0; background: var(--card, var(--soft)); border-top: 1px solid var(--warn-border, currentColor); font-weight: 600; }
 .th-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; font-weight: 600; cursor: pointer; }
 .th-sort:hover { text-decoration: underline; }
+.miss-table td, .miss-table th { padding-left: 6px; padding-right: 6px; white-space: nowrap; }
+.miss-table td:first-child { min-width: 96px; }
+.miss-table td:nth-child(2) { white-space: normal; max-width: 92px; line-height: 1.2; }
+.miss-table td:nth-child(5), .miss-table th:nth-child(5) { padding-left: 2px; padding-right: 2px; }
+.miss-table .weight-input { width: 56px; }
 .miss-table .chk, .miss-table th.chk { text-align: center; padding: 0 6px; width: 1%; }
 .miss-chk { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
 .chk-head { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
 .miss-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--border-soft); margin-top: 8px; }
 .miss-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; flex: 1 1 320px; min-width: 0; }
-.duelist-list { display: grid; align-content: start; gap: 2px; }
+.duelist-list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; overflow-x: hidden; }
 .d-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px 10px; font-size: 13px; font-weight: 500; }
 .d-item:hover { background: var(--soft); }
 .d-item.selected { background: var(--selected); font-weight: 600; }
