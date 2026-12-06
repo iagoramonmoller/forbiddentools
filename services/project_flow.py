@@ -64,7 +64,7 @@ def describe(proj: "P.Project") -> List[Dict[str, Any]]:
         "opponents": len(d.get("deck_pools", {})),                                          # duelistas com baralho (pool Deck) alterado
         "drops": len(d.get("drops", {})),                                                   # duelistas com drops alterados
         "starter": len(d.get("starter", {})),                                               # pools do baralho inicial alterados
-        "art": len(d.get("art", {})),                                                       # cartas com arte própria
+        "art": len(set(d.get("art", {})) | set(d.get("art_raw", {}))),                                                       # cartas com arte própria
         "title": 1 if d.get("title") else 0,
         "title_background": 1 if d.get("title_background") else 0,
         "engine": _engine_diff(proj),                                                       # ajustes do motor diferentes do padrão
@@ -88,6 +88,7 @@ def filter_project(proj: "P.Project", cats) -> "P.Project":
         d["starter"] = {}
     if "art" not in cats:
         d["art"] = {}
+        d["art_raw"] = {}
     if "title" not in cats:
         d["title"] = None
     if "title_background" not in cats:

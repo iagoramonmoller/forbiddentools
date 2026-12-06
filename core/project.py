@@ -79,7 +79,7 @@ class Project:
             "deck_pools": len(d.get("deck_pools", {})),
             "starter_pools": len(d.get("starter", {})),
             "fields": len(d.get("fields", {})),
-            "art": len(d.get("art", {})),
+            "art": len(set(d.get("art", {})) | set(d.get("art_raw", {}))),
             "title": 1 if d.get("title") else 0,
             "title_background": 1 if d.get("title_background") else 0,
         }
@@ -142,9 +142,12 @@ def capture_state(card_db=None, fusion_db=None, deck_db=None, drop_db=None, star
         for fid, f in field_spells_db.fields.items():
             snap["fields_full"][fid] = f.to_dict()
     snap["art_png"] = {}
+    snap["art_raw"] = {}
     if graphics_db is not None:
         for cid, img in getattr(graphics_db, "_custom_artworks", {}).items():
             snap["art_png"][cid] = _png_bytes(img)
+        for cid, parts in getattr(graphics_db, "_raw_art", {}).items():
+            snap["art_raw"][cid] = dict(parts)
     return snap
 
 
@@ -277,7 +280,29 @@ def build_project(base: Dict[str, Any], current: Dict[str, Any], *, engine: Opti
         path = f"assets/art_{cid:03d}.png"
         assets[path] = png
         art[str(cid)] = path
+    # Arte fiel (campo OPCIONAL, sem mudar a versão do formato): setores crus; só existe se o projeto tiver arte desse tipo.
+    # Cada carta leva, ao lado, uma prévia PNG da arte grande para que suítes antigas (que ignoram `art_raw`) ainda a mostrem.
+    art_raw: Dict[str, Dict[str, str]] = {}
+    for cid, parts in sorted(current.get("art_raw", {}).items()):
+        ent: Dict[str, str] = {}
+        for kind in ("mini", "large"):
+            if kind in parts:
+                path = f"assets/art_raw/{cid:03d}_{kind}.bin"
+                assets[path] = bytes(parts[kind])
+                ent[kind] = path
+        if ent:
+            art_raw[str(cid)] = ent
+        if "large" in parts and str(cid) not in art:
+            try:
+                from core.card_graphics import decode_large_block
+                ppath = f"assets/art_{cid:03d}.png"
+                assets[ppath] = _png_bytes(decode_large_block(parts["large"]))
+                art[str(cid)] = ppath
+            except ImportError:
+                pass
     data["art"] = art
+    if art_raw:
+        data["art_raw"] = art_raw
 
     # Tela inicial
     if title_picture is not None:
@@ -425,6 +450,20 @@ def validate_project_data(data: Any, assets: Dict[str, bytes]) -> List[str]:
     for cid in data["art"]:
         if not (str(cid).isdigit() and 1 <= int(cid) <= TOTAL_CARDS):
             _bad(f"art: carta inválida {cid!r}.")
+    raw = data.get("art_raw") or {}                  # seção opcional: os projetos anteriores não a têm
+    if not isinstance(raw, dict):
+        _bad("art_raw: formato inválido.")
+    sizes = {"mini": 2048, "large": 7 * 2048}
+    for cid, ent in raw.items():
+        if not (str(cid).isdigit() and 1 <= int(cid) <= TOTAL_CARDS):
+            _bad(f"art_raw: carta inválida {cid!r}.")
+        if not isinstance(ent, dict) or not ent or set(ent) - set(sizes):
+            _bad(f"art_raw[{cid}]: deve ter «mini» e/ou «large».")
+        for kind, ref in ent.items():
+            if ref not in assets:
+                _bad(f"Falta o recurso «{ref}» dentro do projeto.")
+            if len(assets[ref]) != sizes[kind]:
+                _bad(f"art_raw[{cid}].{kind}: tamanho {len(assets[ref])} em vez de {sizes[kind]} bytes.")
 
     eng = data.get("engine", {})
     if not isinstance(eng, dict):
@@ -616,14 +655,25 @@ def apply_project(project: Project, *, card_db=None, fusion_db=None, deck_db=Non
                 setattr(f, k, new)
                 rep._n("Campos de duelo")
 
+    # Arte fiel (setores crus; tem prioridade sobre a prévia PNG da mesma carta)
+    raw_art = d.get("art_raw") or {}
+    if raw_art:
+        if graphics_db is None:
+            rep.warnings.append("Hay arte de cartas pero no hay base de gráficos: se omite.")
+        else:
+            for cid_s, ent in raw_art.items():
+                graphics_db.set_raw_art(int(cid_s), **{k: project.assets[ref] for k, ref in ent.items()})
+                rep._n("Arte de cartas")
+
     # Arte
-    if d["art"]:
+    art_png = {c: p for c, p in d["art"].items() if not (c in raw_art and "large" in raw_art[c])}
+    if art_png:
         if graphics_db is None:
             rep.warnings.append("Hay arte de cartas pero no hay base de gráficos: se omite.")
         else:
             try:
                 from PIL import Image
-                for cid_s, path in d["art"].items():
+                for cid_s, path in art_png.items():
                     graphics_db.set_custom_art(int(cid_s), Image.open(io.BytesIO(project.assets[path])).convert("RGBA"))
                     rep._n("Arte de cartas")
             except ImportError:
@@ -889,6 +939,8 @@ def extract_project(mod_path: str, vanilla_path: str, name: str = "") -> Tuple[P
     mod_state, mexe, mwa, msu = _load_iso(mod_path)
 
     cfg, estate, notes = detect_engine_config(mexe)
+    from core.card_graphics import diff_card_art
+    mod_state["art_raw"] = diff_card_art(vwa, mwa)          # arte das cartas: só os setores que diferem da Vanilla
     project, warns = build_project(van_state, mod_state, engine=cfg, base_hash=hash_base(vexe, vwa), name=name)
 
     rep = ExtractReport(engine_state=estate)
@@ -912,9 +964,7 @@ def extract_project(mod_path: str, vanilla_path: str, name: str = "") -> Tuple[P
             if wa_title[0] and row["file"] == "WA_MRG" and wa_title[1] <= row["start"] and row["end"] <= wa_title[2]:
                 continue   # esos bytes son la copia de la tela inicial en WA_MRG, ya cubierta por el logo/fondo extraído
             rep.unmapped.append({k: row[k] for k in ("file", "start", "end", "size", "note")})
-        elif row["owner"] == "arte de cartas":
-            rep.warnings.append("El arte de cartas del disco difiere de la Vanilla; la extracción de arte desde la "
-                                "ISO no está implementada, no se guarda.")
+        # owner "arte de cartas": se recupera abajo, carta a carta, com os setores exatos
     if rep.unmapped:
         total = sum(r["size"] for r in rep.unmapped)
         rep.warnings.append(f"{len(rep.unmapped)} rango(s) de bytes ({total} bytes) sin función conocida en la suite "
