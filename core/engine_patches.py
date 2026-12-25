@@ -21,10 +21,8 @@ El motor anterior (despachador en 0x801DB430) tenía tres defectos que causaban 
   3. Su código y su array estaban en 0x801DB430-0x801DBF30, una zona que el juego usa como buffer.
 """
 
-import base64
 import hashlib
 import struct
-import zlib
 from typing import Dict, List, Optional
 
 # --- Dirección RAM <-> offset en el archivo SLUS (cabecera PS-X EXE de 0x800 bytes) ---
@@ -68,9 +66,8 @@ MULT_OFF = ram_to_off(SCRATCH_RAM + 4)
 # identicos en las 7 arenas). Vanilla X5 lo sobrescribe con su motor y funciona, asi que es una zona segura.
 # Si la zona tiene cualquier otra cosa (datos de otro mod, otro motor), la suite NO la pisa y avisa.
 VANILLA_ARENA_ZONE_SHA1 = "b198fece28b36f4b409007e73428a018597aeb9a"
-# Bytes originales (vanilla) de esa zona, comprimidos. Sirven para QUITAR el motor de una base que ya lo trae.
-# Se verifica con el sha1 de arriba; si no coincide no se usa.
-_VANILLA_ARENA_ZONE_B64 = ""
+# Los bytes originales de esa zona NO van en el repositorio: para QUITAR el motor de una base que ya lo trae se leen de la
+# imagen original (Vanilla) cargada y se aceptan solo si su sha1 es el de arriba.
 
 # --- Motor del Vanilla X5 (GA36-MB), copiado tal cual, SOLO para x5 -------------------------------------------
 # Es el motor que se ha jugado mucho en ReARMed r26. La suite no lo modifica: aplica exactamente los mismos bytes que
@@ -85,28 +82,28 @@ X5_MULTIPLIER = 5
 # El X5 tambien cambia 1 byte suelto en el WA_MRG (arena 1, script): (offset, valor vanilla, valor X5). Se replica para que
 # el resultado sea identico al X5 original; su funcion exacta no esta documentada.
 X5_WA_BYTES = [(0x0BC17E4, 0x00, 0x06)]
-_X5_BLOB_B64 = ""
-_X5_CACHE: dict = {}
+# Huellas (sha1) de lo que el X5 cambia: NO se guardan bytes del juego ni del motor. Sirven para RECONOCER una base con X5
+# y para aceptar la imagen original como referencia al quitarlo (los bytes vanilla se leen de ella).
+# (offset, largo, sha1 del trozo vanilla, sha1 del trozo X5), en el orden de X5_SLUS_RUNS.
+X5_RUN_HASHES = (
+    (0x12034, 8, 'd10715f7b1d59ed2bb3b71250223c6b244237636', 'ef851191e3ee7408d69fd48fd8eb57597b2dc683'),
+    (0x12044, 4, 'feb69591410142bbb77fa24464ab32d5d976fb29', '9069ca78e7450a285173431b3e52c5c25299e473'),
+    (0x1246C, 8, '5a374e938da991eff7da06c8716129a8458e1d27', 'a1c23ccdc524a11ca87e69ee724343d89fbc3456'),
+    (0x12710, 8, 'df36c922ff8d69382de70ab7a3fda16e0aa99921', '65035cc85a409f34c8aa12a70b28e78a61794305'),
+    (0x285FC, 11, 'f558395d4c136a1b6f54299b2884078729dc0fac', '46f91a8b1bf51214255904629e6e21a03fd72c79'),
+    (0x19B440, 668, '3f98655ef3e442d4c16ec5d19492d1883b5f31c7', '95396c8ff663c9ab83b308f165672157c3a12f31'),
+)
+X5_ARENA_VANILLA_SHA1 = '4b66beab38d464628f65ba2c613877a26291894b'
+X5_ARENA_X5_SHA1 = 'c826cd21d7d3175a6d2be0fe20c3ebb816e4f4d9'
+assert [(o, e - o) for o, e in X5_SLUS_RUNS] == [(o, n) for o, n, _v, _x in X5_RUN_HASHES]
+
+
+def _sha1(b: bytes) -> str:
+    return hashlib.sha1(bytes(b)).hexdigest()
+
 
 # Zona de RAM libre que se limpia al quitar el motor de la suite (el vanilla la deja en cero hasta 0x400 bytes).
 ENGINE_ZONE_LIMIT = 0x400
-
-
-def _x5_data() -> dict:
-    """{'runs': [(off, vanilla_bytes, x5_bytes)], 'arena_vanilla': bytes, 'arena_x5': bytes}"""
-    if not _X5_CACHE:
-        blob = zlib.decompress(base64.b64decode(_X5_BLOB_B64))
-        pos = 0
-        runs = []
-        for a, b in X5_SLUS_RUNS:
-            n = b - a
-            runs.append((a, blob[pos:pos + n], blob[pos + n:pos + 2 * n]))
-            pos += 2 * n
-        _X5_CACHE['runs'] = runs
-        _X5_CACHE['arena_vanilla'] = blob[pos:pos + X5_ARENA_SPAN]
-        _X5_CACHE['arena_x5'] = blob[pos + X5_ARENA_SPAN:pos + 2 * X5_ARENA_SPAN]
-        assert len(_X5_CACHE['arena_x5']) == X5_ARENA_SPAN
-    return _X5_CACHE
 
 
 # Registros
@@ -241,10 +238,9 @@ class EnginePatchManager:
         """'x5' si TODOS los rangos del X5 son los suyos, 'vanilla' si todos son los del juego original, 'other' si no."""
         if len(exe) < X5_SLUS_RUNS[-1][1]:
             return "other"
-        runs = _x5_data()['runs']
-        if all(bytes(exe[off:off + len(x5)]) == x5 for off, _v, x5 in runs):
+        if all(_sha1(exe[off:off + n]) == x5 for off, n, _v, x5 in X5_RUN_HASHES):
             return "x5"
-        if all(bytes(exe[off:off + len(v)]) == v for off, v, _x in runs):
+        if all(_sha1(exe[off:off + n]) == v for off, n, v, _x in X5_RUN_HASHES):
             return "vanilla"
         return "other"
 
@@ -322,12 +318,35 @@ class EnginePatchManager:
         return n
 
     @staticmethod
-    def vanilla_arena_zone() -> bytes:
-        """Contenido original de la zona del motor en cada arena (0x198 bytes)."""
-        data = zlib.decompress(base64.b64decode(_VANILLA_ARENA_ZONE_B64))
-        if len(data) != ENGINE_SPAN or hashlib.sha1(data).hexdigest() != VANILLA_ARENA_ZONE_SHA1:
-            raise RuntimeError("La zona vanilla embebida de las arenas no coincide con su sha1.")
-        return data
+    def vanilla_arena_zone(reference_wa: Optional[bytes]) -> Optional[bytes]:
+        """Contenido original de la zona del motor en cada arena (0x198 bytes), leído del WA_MRG de la imagen original
+        (``reference_wa``). None si no hay referencia o la zona no tiene el sha1 vanilla (p. ej. la referencia ya lleva un motor)."""
+        if not reference_wa:
+            return None
+        for a in range(NUM_ARENAS):
+            s_ = ARENA_ENGINE_OFF + a * ARENA_STEP
+            chunk = bytes(reference_wa[s_:s_ + ENGINE_SPAN])
+            if len(chunk) == ENGINE_SPAN and _sha1(chunk) == VANILLA_ARENA_ZONE_SHA1:
+                return chunk
+        return None
+
+    @staticmethod
+    def vanilla_x5_data(reference_exe: Optional[bytes], reference_wa: Optional[bytes]) -> Optional[dict]:
+        """Bytes vanilla de lo que cambia el X5, leídos de la imagen original: {'runs': [(off, bytes)], 'arena': bytes|None}.
+        None si la referencia no coincide (por sha1) con el juego original en los rangos del SLUS."""
+        if not reference_exe or len(reference_exe) < X5_SLUS_RUNS[-1][1]:
+            return None
+        runs = []
+        for off, n, v, _x in X5_RUN_HASHES:
+            chunk = bytes(reference_exe[off:off + n])
+            if _sha1(chunk) != v:
+                return None
+            runs.append((off, chunk))
+        arena = None
+        if reference_wa and len(reference_wa) >= X5_ARENA_OFF + X5_ARENA_SPAN:
+            chunk = bytes(reference_wa[X5_ARENA_OFF:X5_ARENA_OFF + X5_ARENA_SPAN])
+            arena = chunk if _sha1(chunk) == X5_ARENA_VANILLA_SHA1 else None
+        return {"runs": runs, "arena": arena}
 
     @staticmethod
     def arena_has_engine(chunk: bytes) -> bool:
@@ -336,45 +355,6 @@ class EnginePatchManager:
         return (len(chunk) >= 0x60 + n2
                 and chunk[:n1] == struct.pack('<%dI' % len(FN1_WORDS), *FN1_WORDS)
                 and chunk[0x60:0x60 + n2] == struct.pack('<%dI' % len(FN2_WORDS), *FN2_WORDS))
-
-    @staticmethod
-    def apply_x5_engine(exe: bytearray, wa: Optional[bytearray] = None, skipped: Optional[list] = None) -> int:
-        """Instala el motor del Vanilla X5 (x5 fijo) sobre una base vanilla. Devuelve nº de parches escritos.
-        Lanza EngineConflictError si la base ya tiene cualquier otro motor/código en esos rangos."""
-        st = EnginePatchManager.x5_state(bytes(exe))
-        if st == "x5":
-            return 0
-        if st != "vanilla" or EnginePatchManager.detect_state(bytes(exe)) not in (
-                EnginePatchManager.ENGINE_VANILLA,):
-            raise EngineConflictError(
-                "El ejecutable base no está en estado vanilla en los puntos que usa el motor del Vanilla X5 "
-                "(ya tiene otro motor o cambios allí). No se instala para no romper esa base.")
-        data = _x5_data()
-        patches = 0
-        for off, _v, x5 in data['runs']:
-            exe[off:off + len(x5)] = x5
-            patches += 1
-        if wa is not None:
-            for off, v, x in X5_WA_BYTES:
-                if off < len(wa) and wa[off] in (v, x):
-                    wa[off] = x
-                    patches += 1
-                elif skipped is not None:
-                    skipped.append((0, wa[off] if off < len(wa) else -1))
-            for a in range(NUM_ARENAS):
-                s_ = X5_ARENA_OFF + a * ARENA_STEP
-                e_ = s_ + X5_ARENA_SPAN
-                if e_ > len(wa):
-                    if skipped is not None:
-                        skipped.append((a + 1, -1))
-                    continue
-                cur = bytes(wa[s_:e_])
-                if cur == data['arena_x5'] or cur == data['arena_vanilla'] or not any(cur):
-                    wa[s_:e_] = data['arena_x5']
-                    patches += 1
-                elif skipped is not None:
-                    skipped.append((a + 1, sum(1 for b in cur if b)))
-        return patches
 
     @staticmethod
     def x5_regions() -> List[tuple]:
@@ -394,7 +374,8 @@ class EnginePatchManager:
                 + [(off, off + 1, "byte suelto del motor X5 (arena 1)") for off, _v, _x in X5_WA_BYTES])
 
     @staticmethod
-    def remove_engine(exe: bytearray, wa: Optional[bytearray] = None, skipped: Optional[list] = None) -> dict:
+    def remove_engine(exe: bytearray, wa: Optional[bytearray] = None, skipped: Optional[list] = None,
+                      reference: Optional[tuple] = None) -> dict:
         """
         Quita el motor de drops de la base y la deja como el juego original. Reconoce:
           * 'installed' / 'legacy': el motor de la suite (actual o versión anterior, mismos ganchos):
@@ -405,11 +386,22 @@ class EnginePatchManager:
             la zona de cada arena.
         Un motor desconocido ('foreign') NO se toca. Devuelve {'state','slus_restored','arenas_restored'};
         `skipped` recibe (n_arena, bytes_no_cero) de las arenas con contenido que no se reconoce (se dejan tal cual).
+
+        ``reference`` = (SLUS, WA_MRG) de la imagen ORIGINAL (Vanilla) cargada: de ahí se leen los bytes del juego que hay que
+        devolver (el repositorio no los guarda; se aceptan solo si su sha1 es el del juego original). Sin una referencia válida
+        no se restauran las arenas (quedan en `skipped`) y el X5 se trata como motor no reconocible (no se toca).
         """
+        ref_exe, ref_wa = (reference or (None, None))
         state = EnginePatchManager.detect_state(bytes(exe))
         result = {"state": state, "slus_restored": False, "arenas_restored": 0}
         if state == EnginePatchManager.ENGINE_FOREIGN:
             return result
+        x5ref = None
+        if state == EnginePatchManager.ENGINE_X5:
+            x5ref = EnginePatchManager.vanilla_x5_data(ref_exe, ref_wa)
+            if x5ref is None:        # sin la imagen original no hay de dónde leer los bytes vanilla: no se toca
+                result["state"] = EnginePatchManager.ENGINE_FOREIGN
+                return result
         if state in (EnginePatchManager.ENGINE_INSTALLED, EnginePatchManager.ENGINE_LEGACY):
             struct.pack_into('<2I', exe, HOOK1_OFF, *HOOK1_VANILLA)
             struct.pack_into('<2I', exe, HOOK2_OFF, *HOOK2_VANILLA)
@@ -419,12 +411,11 @@ class EnginePatchManager:
             exe[o:max(o + ENGINE_SPAN, last + 1)] = bytes(max(ENGINE_SPAN, last + 1 - o))
             result["slus_restored"] = True
         elif state == EnginePatchManager.ENGINE_X5:
-            for off, v, _x in _x5_data()['runs']:
+            for off, v in x5ref["runs"]:
                 exe[off:off + len(v)] = v
             result["slus_restored"] = True
         if wa is not None:
-            vanilla = EnginePatchManager.vanilla_arena_zone()
-            x5 = _x5_data()
+            vanilla = EnginePatchManager.vanilla_arena_zone(ref_wa)
             if state == EnginePatchManager.ENGINE_X5:
                 for off, v, x in X5_WA_BYTES:
                     if off < len(wa) and wa[off] == x:
@@ -438,13 +429,20 @@ class EnginePatchManager:
                     continue
                 cur_x5 = bytes(wa[sx:ex])
                 cur = bytes(wa[s_:e_])
-                if state == EnginePatchManager.ENGINE_X5 and cur_x5 == x5['arena_x5']:
-                    wa[sx:ex] = x5['arena_vanilla']
-                    result["arenas_restored"] += 1
+                if state == EnginePatchManager.ENGINE_X5 and _sha1(cur_x5) == X5_ARENA_X5_SHA1:
+                    if x5ref["arena"] is not None:
+                        wa[sx:ex] = x5ref["arena"]
+                        result["arenas_restored"] += 1
+                    elif skipped is not None:
+                        skipped.append((a + 1, sum(1 for b in cur_x5 if b)))
                 elif state != EnginePatchManager.ENGINE_X5 and EnginePatchManager.arena_has_engine(cur):
-                    wa[s_:e_] = vanilla
-                    result["arenas_restored"] += 1
-                elif cur != vanilla and cur_x5 != x5['arena_vanilla'] and skipped is not None:
+                    if vanilla is not None:
+                        wa[s_:e_] = vanilla
+                        result["arenas_restored"] += 1
+                    elif skipped is not None:
+                        skipped.append((a + 1, sum(1 for b in cur if b)))
+                elif (_sha1(cur) != VANILLA_ARENA_ZONE_SHA1 and _sha1(cur_x5) != X5_ARENA_VANILLA_SHA1
+                      and skipped is not None):
                     skipped.append((a + 1, sum(1 for b in cur if b)))
         return result
 

@@ -243,7 +243,9 @@ class DiscRecompiler:
         engine_arenas_skipped: list = []
         if remove_engine:
             rm_skipped: list = []
-            rm = EnginePatchManager.remove_engine(exe_bytes, wa_bytes, rm_skipped)
+            # Los bytes del juego que hay que devolver se leen de la imagen original cargada (el repositorio no los guarda).
+            rm_ref = (bytes(base_disc.extract_file(slus_key)), bytes(base_disc.extract_file(wa_key)))
+            rm = EnginePatchManager.remove_engine(exe_bytes, wa_bytes, rm_skipped, reference=rm_ref)
             if rm["state"] == EnginePatchManager.ENGINE_FOREIGN:
                 res.engine_status = "conflict"
                 res.warnings.append("No se reconoce ningún motor de drops que se pueda quitar con seguridad en la base "
