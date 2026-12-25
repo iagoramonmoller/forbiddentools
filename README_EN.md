@@ -2,6 +2,8 @@
 
 **Languages:** [🇧🇷 Português](README.md) · 🇬🇧 English (this one) · [🇪🇸 Español](README_ES.md)
 
+> ⚠️ **BETA VERSION.** This tool is still being tested: manual testing is under way and **bugs may exist**. Back up your images and projects and, if you hit a problem, **[open an issue](https://github.com/iagoramonmoller/ygofmsuite/issues)** — all help is welcome.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
@@ -20,6 +22,13 @@ You can edit:
 - **`.bps` patch + Patcher**: instead of distributing the ISO you distribute a small patch; players apply it with the Patcher using their own Vanilla.
 
 The program **does not include or distribute ROMs or ISOs**. You need your own Vanilla image.
+
+## Project status
+
+- **Beta.** The features are complete, but manual verification (extracting a mod, importing by category, generating the ROM and playing it; applying a patch with the Patcher; testing the drop engine on real hardware) is still in progress. Bugs may exist.
+- **Reporting problems:** open an [issue](https://github.com/iagoramonmoller/ygofmsuite/issues) saying what you did, what you expected and what happened (and the version, if you know it). Do not attach ISOs or ROMs.
+- **The Vanilla is yours.** No game data (ISO, ROM, card or fusion tables) is in this repository: everything is read from the Vanilla image **you** load.
+- **Automated tests** live only on the development machine because they depend on the game image; that is why they are not in the repository.
 
 ## Requirements
 

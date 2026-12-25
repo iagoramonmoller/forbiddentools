@@ -2,6 +2,8 @@
 
 **Idiomas:** [🇧🇷 Português](README.md) · [🇬🇧 English](README_EN.md) · 🇪🇸 Español (este)
 
+> ⚠️ **VERSIÓN BETA.** Esta herramienta está en fase de pruebas: las pruebas manuales siguen en curso y **pueden existir errores**. Haz copia de tus imágenes y proyectos y, si encuentras algún problema, **[abre un issue](https://github.com/iagoramonmoller/ygofmsuite/issues)** — toda ayuda es bienvenida.
+
 [![Licencia: MIT](https://img.shields.io/badge/Licencia-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
@@ -20,6 +22,13 @@ Puedes editar:
 - **Parche `.bps` + Aplicador**: en vez de distribuir la ISO distribuyes un parche pequeño; quien juega lo aplica con el Aplicador usando su propia Vanilla.
 
 El programa **no incluye ni distribuye ROMs o ISOs**. Necesitas tu propia imagen Vanilla.
+
+## Estado del proyecto
+
+- **Beta.** Las funciones están completas, pero la verificación manual (extraer un mod, importar por categoría, generar la ROM y jugarla; aplicar un parche con el Aplicador; probar el motor de drops en un aparato real) sigue en curso. Pueden existir errores.
+- **Cómo reportar problemas:** abre un [issue](https://github.com/iagoramonmoller/ygofmsuite/issues) contando qué hiciste, qué esperabas y qué pasó (y la versión, si la sabes). No adjuntes ISOs ni ROMs.
+- **La Vanilla es tuya.** Ningún dato del juego (ISO, ROM, tablas de cartas o fusiones) está en este repositorio: todo se lee de la imagen Vanilla que **tú** cargas.
+- **Pruebas automatizadas:** viven solo en la máquina de desarrollo porque dependen de la imagen del juego; por eso no están en el repositorio.
 
 ## Requisitos
 
