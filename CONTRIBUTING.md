@@ -12,8 +12,8 @@ Thank you for your interest in contributing to the **Yu-Gi-Oh! Forbidden Memorie
 ### Development Setup
 1. **Fork and clone the repository:**
    ```bash
-   git clone https://github.com/your-username/ygo-fm-rom-suite.git
-   cd ygo-fm-rom-suite
+   git clone https://github.com/your-username/forbiddentools.git
+   cd forbiddentools
    ```
 2. **Install requirements:**
    ```bash
@@ -43,8 +43,8 @@ Thank you for your interest in contributing to the **Yu-Gi-Oh! Forbidden Memorie
 ### Configuración del Entorno
 1. **Haz un fork y clona el repositorio:**
    ```bash
-   git clone https://github.com/tu-usuario/ygo-fm-rom-suite.git
-   cd ygo-fm-rom-suite
+   git clone https://github.com/tu-usuario/forbiddentools.git
+   cd forbiddentools
    ```
 2. **Instala las dependencias:**
    ```bash

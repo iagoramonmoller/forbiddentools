@@ -2,7 +2,7 @@
 
 **Idiomas:** 🇧🇷 Português (este) · [🇬🇧 English](README_EN.md) · [🇪🇸 Español](README_ES.md)
 
-> ⚠️ **VERSÃO BETA.** Esta ferramenta está em fase de testes: os testes manuais ainda estão em andamento e **podem existir bugs**. Faça backup das suas imagens e dos seus projetos e, se encontrar algum problema, **[abra uma issue](https://github.com/iagoramonmoller/ygofmsuite/issues)** — toda ajuda é bem-vinda.
+> ⚠️ **VERSÃO BETA.** Esta ferramenta está em fase de testes: os testes manuais ainda estão em andamento e **podem existir bugs**. Faça backup das suas imagens e dos seus projetos e, se encontrar algum problema, **[abra uma issue](https://github.com/iagoramonmoller/forbiddentools/issues)** — toda ajuda é bem-vinda.
 
 [![Licença: MIT](https://img.shields.io/badge/Licen%C3%A7a-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
@@ -25,8 +25,9 @@ O programa **não inclui nem distribui ROMs ou ISOs**. Você precisa da sua pró
 
 ## Estado do projeto
 
+- **Repositório:** [iagoramonmoller/forbiddentools](https://github.com/iagoramonmoller/forbiddentools) (fork de [ZeuskaF/ygo-fm-rom-suite](https://github.com/ZeuskaF/ygo-fm-rom-suite)).
 - **Beta.** O desenvolvimento das funções está concluído, mas a verificação manual (extrair um mod, importar por categoria, gerar a ROM e jogar; aplicar um patch com o Aplicador; testar o motor de drops em aparelho real) ainda está em andamento. Podem existir bugs.
-- **Como reportar problemas:** abra uma [issue](https://github.com/iagoramonmoller/ygofmsuite/issues) dizendo o que você fez, o que esperava e o que aconteceu (e a versão, se souber). Não anexe ISOs nem ROMs.
+- **Como reportar problemas:** abra uma [issue](https://github.com/iagoramonmoller/forbiddentools/issues) dizendo o que você fez, o que esperava e o que aconteceu (e a versão, se souber). Não anexe ISOs nem ROMs.
 - **A Vanilla é sua.** Nenhum dado do jogo (ISO, ROM, tabelas de cartas ou de fusões) está neste repositório: tudo é lido da imagem Vanilla que **você** carrega.
 - **Testes automatizados:** ficam apenas na máquina de desenvolvimento, porque dependem da imagem do jogo; por isso não estão no repositório.
 
