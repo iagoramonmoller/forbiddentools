@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import threading
+import time
 from typing import Any, Callable, Dict, List, Optional
 
 from core.drops import POOL_NAMES
@@ -18,6 +19,8 @@ from services import engine as engine_svc
 from services import generation as gen_svc
 from services import patcher_pack
 from services import i18n, logbook, opponents as opp_svc, prefs
+from services import updates as upd_svc
+from services.version import SUITE_VERSION
 from services import preview as preview_svc
 from services import restore as restore_svc
 from services import settings as settings_svc
@@ -41,6 +44,8 @@ class Api:
         self._drops_undo: Optional[Dict[str, Any]] = None
         self._busy = threading.Lock()
         self._job: Optional[gen_svc.GenerationJob] = None
+        self._update: Optional[Dict[str, Any]] = None      # último resultado de upd_svc.check
+        self._update_file: Optional[str] = None            # instalador baixado e verificado
         p = prefs.load_prefs()
         self._language = p["language"]
         self._theme = p["theme"]
@@ -254,6 +259,83 @@ class Api:
     def prefs_vanilla_status(self) -> Dict[str, Any]:
         """Verifica en disco la ISO Vanilla recordada (lee 3 archivos de la imagen: se pide aparte para no frenar la pantalla)."""
         return settings_svc.vanilla_status(prefs.load_prefs()["last_iso"])
+
+    # ------------------------------------------------------------------ Atualizações (releases do GitHub; nunca automáticas)
+    def update_info(self) -> Dict[str, Any]:
+        p = prefs.load_prefs()
+        return {"current": SUITE_VERSION, "check_on_start": p["update_check_on_start"], "last_check": p["update_last_check"],
+                "result": self._update, "downloaded": bool(self._update_file)}
+
+    def _update_run_check(self) -> Dict[str, Any]:
+        res = upd_svc.check()
+        if res["status"] != "error":
+            prefs.save_prefs(update_last_check=int(time.time()))
+        if res["status"] != "available" or (self._update or {}).get("tag") != res["tag"]:
+            self._update_file = None
+        self._update = res
+        return res
+
+    def update_check(self) -> Dict[str, Any]:
+        """Conferência pedida pelo usuário (bloqueia até responder; sem internet devolve ``status: error``)."""
+        return self._update_run_check()
+
+    def update_startup_check(self) -> bool:
+        """Conferência silenciosa ao abrir (em segundo plano, no máximo uma por dia); avisa a página só se houver versão nova."""
+        p = prefs.load_prefs()
+        if not p["update_check_on_start"] or time.time() - p["update_last_check"] < upd_svc.CHECK_INTERVAL_S:
+            return False
+
+        def work():
+            try:
+                res = self._update_run_check()
+                if res["status"] == "available":
+                    self.emit("update_available", res)
+            except Exception:   # noqa: BLE001 (nunca atrapalhar o app)
+                pass
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def update_set_check_on_start(self, value: bool) -> Dict[str, Any]:
+        prefs.save_prefs(update_check_on_start=bool(value))
+        return self.update_info()
+
+    def update_download(self) -> Dict[str, Any]:
+        """Baixa o instalador da versão encontrada e confere o SHA-256. ``error``: ``no_asset`` | ``bad_asset`` | ``hash_mismatch`` | ``network``."""
+        res = self._update
+        asset = res.get("asset") if res and res.get("status") == "available" else None
+        if not asset:
+            return {"ok": False, "error": "no_asset"}
+        try:
+            self._update_file = upd_svc.download(asset, progress=lambda d, n: self.emit("update_progress", {"done": d, "total": n}))
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc) if str(exc) in ("bad_asset", "hash_mismatch") else "bad_asset"}
+        except OSError:
+            return {"ok": False, "error": "network"}
+        return {"ok": True, "error": ""}
+
+    def update_install(self) -> Dict[str, Any]:
+        """Abre o instalador baixado e fecha o app (com alterações sem salvar recusa: ``error: dirty``)."""
+        if not self._update_file:
+            return {"ok": False, "error": "no_asset"}
+        if self._flow.is_dirty():
+            return {"ok": False, "error": "dirty"}
+        try:
+            upd_svc.launch_installer(self._update_file)
+        except (OSError, ValueError):
+            return {"ok": False, "error": "launch"}
+        threading.Timer(0.6, self.force_close).start()
+        return {"ok": True, "error": ""}
+
+    def update_open_page(self) -> Dict[str, Any]:
+        url = (self._update or {}).get("page_url") or upd_svc.RELEASES_PAGE
+        if not url.startswith(upd_svc.RELEASES_PAGE):
+            url = upd_svc.RELEASES_PAGE
+        try:
+            import webbrowser
+            webbrowser.open(url)
+        except Exception as exc:   # noqa: BLE001
+            return {"ok": False, "error": str(exc) or exc.__class__.__name__}
+        return {"ok": True, "error": ""}
 
     def _open_path(self, path: str) -> None:
         if sys.platform == "win32":

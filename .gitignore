@@ -1,7 +1,7 @@
 # =====================================================================
 # Forbidden Tools — o que fica só no seu computador (não vai para o GitHub)
 # Versionado: core/ services/ webui/ patcher/ locales/ legacy/ assets/ docs/ (vivos),
-#             FM_Suite.spec, FM_Patcher.spec, requirements*.txt, tools/build_exe.ps1, tools/make_ico.py
+#             FM_Suite.spec, FM_Patcher.spec, requirements*.txt, tools/build_exe.ps1, tools/build_installer.ps1, tools/make_ico.py
 # =====================================================================
 
 # ---------------------------------------------------------------- Python
@@ -100,9 +100,10 @@ htmlcov/
 .hypothesis/
 coverage.xml
 nosetests.xml
-# tools/: só o build do executável e o gerador do ícone vão para o GitHub
+# tools/: só o build do executável, o do instalador e o gerador do ícone vão para o GitHub
 tools/*
 !tools/build_exe.ps1
+!tools/build_installer.ps1
 !tools/make_ico.py
 
 # ---------------------------------------------------------------- Documentos de processo (memória do refactor)

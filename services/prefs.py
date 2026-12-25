@@ -19,7 +19,10 @@ THEMES = ("light", "dark")
 GEN_DEFAULTS: Dict[str, Any] = {"gen_folder": "", "gen_write_image": True, "gen_write_iso": True, "gen_write_changelog": True,
                                 "gen_export_patch": False, "gen_include_patcher": True, "gen_save_project": False,
                                 "gen_verify_before": True, "gen_verify_after": True}
-DEFAULTS: Dict[str, Any] = {"language": "pt", "theme": "light", "remember_session": True, "last_iso": "", **GEN_DEFAULTS}
+# Atualizações: conferir no início (no máximo uma vez por dia) e quando foi a última conferência (segundos desde a época).
+UPDATE_DEFAULTS: Dict[str, Any] = {"update_check_on_start": True, "update_last_check": 0}
+_EXTRA_DEFAULTS: Dict[str, Any] = {**GEN_DEFAULTS, **UPDATE_DEFAULTS}
+DEFAULTS: Dict[str, Any] = {"language": "pt", "theme": "light", "remember_session": True, "last_iso": "", **_EXTRA_DEFAULTS}
 _ALWAYS_SAVED = ("language", "theme")   # las demás claves solo se escriben cuando se cambian
 ENV_DIR = "FM_SUITE_CONFIG_DIR"
 
@@ -57,7 +60,7 @@ def load_prefs() -> Dict[str, Any]:
             prefs["remember_session"] = data["remember_session"]
         if isinstance(data.get("last_iso"), str):
             prefs["last_iso"] = data["last_iso"]
-        for key, default in GEN_DEFAULTS.items():
+        for key, default in _EXTRA_DEFAULTS.items():
             if isinstance(data.get(key), type(default)):
                 prefs[key] = data[key]
     return prefs
@@ -90,14 +93,14 @@ def save_prefs(**changes: Any) -> Dict[str, Any]:
         if not isinstance(changes["last_iso"], str):
             raise ValueError(f"last_iso={changes['last_iso']!r}")
         prefs["last_iso"] = changes["last_iso"]
-    for key, default in GEN_DEFAULTS.items():
+    for key, default in _EXTRA_DEFAULTS.items():
         if key in changes:
             if not isinstance(changes[key], type(default)):
                 raise ValueError(f"{key}={changes[key]!r}")
             prefs[key] = changes[key]
     stored = _stored()
     to_write = {k: prefs[k] for k in _ALWAYS_SAVED}
-    for k in ("remember_session", "last_iso", *GEN_DEFAULTS):
+    for k in ("remember_session", "last_iso", *_EXTRA_DEFAULTS):
         if k in stored or k in changes:
             to_write[k] = prefs[k]
     path = config_path()

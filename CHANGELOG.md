@@ -25,6 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Campo «Dificultad / Agresividad IA» (SLUS 0x082090):** lectura, edición, gravación, importación, restauración, validación y changelog eliminados. Verificado en el SLUS Vanilla: 0x082090 cae dentro de la tabla de parámetros de IA (40 registros de 9 bytes en 0x081FF0), en el registro 17 byte 7; los 39 bytes que se editaban eran un recorte desalineado (fin de Kaiba y registros completos de Mage Soldier, Jono 2nd, Teana 2nd y Ocean Mage). El build ya no toca esos bytes y conserva siempre los de la base.
 
 ### Added
+- **Instalador do Windows** (Inno Setup, `installer/ForbiddenTools.iss`, `tools/build_installer.ps1`): instala por usuário sem administrador, registra o programa em «Aplicativos instalados» com desinstalação, atualiza por cima mantendo as preferências. Ver `docs/INSTALADOR.md`.
+- **Atualizações**: Preferências › Atualizações confere as releases do GitHub (pré-releases incluídas), mostra as novidades e, só se o usuário pedir, baixa o instalador da release, confere o SHA-256 e o abre. Conferência opcional ao abrir (no máximo 1x/dia), silenciosa sem internet. Se a API do GitHub limitar, usa o feed `releases.atom`.
+- Versão 0.9.1.
 - `core/diff_guard.py`: informe por region de cada byte modificado respecto a la base; lo no esperado se marca INESPERADO.
 - Pruebas con emulador MIPS minimo (`tests/mips_emu.py`) y busqueda de hazards de load delay.
 

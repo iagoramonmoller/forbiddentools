@@ -144,6 +144,8 @@ window.onBackendEvent = async function (event, payload) {
   if (event === "generate") Generate.onEvent(payload);
   if (event === "progress" && progressHandler) progressHandler(payload);
   if (event === "close_requested") Project.onCloseRequested();
+  if (event === "update_available") Updates.onAvailable(payload);
+  if (event === "update_progress") Updates.onProgress(payload);
 };
 
 async function pollStatus() {
@@ -165,6 +167,7 @@ async function boot() {
   setInterval(pollStatus, 2500);
   window.addEventListener("focus", pollStatus);
   const r = await Project.restoreLastSession();
+  Updates.startup();
 }
 
 if (window.pywebview && window.pywebview.api) boot();

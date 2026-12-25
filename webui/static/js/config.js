@@ -522,7 +522,8 @@ const Prefs = (() => {
           const r = await api().prefs_open_folder();
           if (!r.ok) UI.toast("error", t("ui.prefs.open_error", { error: r.error }));
         } }), S.p.config_folder),
-        setRow(t("ui.prefs.reset_label"), UI.button(t("ui.prefs.reset"), { kind: "secondary", id: "prefs-reset", onclick: () => resetPrefs(root) }))));
+        setRow(t("ui.prefs.reset_label"), UI.button(t("ui.prefs.reset"), { kind: "secondary", id: "prefs-reset", onclick: () => resetPrefs(root) }))),
+      Updates.card());
     root.replaceChildren(left, right);
   }
   return { render };
