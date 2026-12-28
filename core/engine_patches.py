@@ -131,8 +131,79 @@ def _br(op: int, rs: int, rt: int, frm: int, to: int) -> int:
     return _i(op, rs, rt, to - frm - 1)
 
 
-def _build_fn1() -> List[int]:
-    """Rutina 1 (post-duelo): N sorteos -> array; $v0 = último sorteo; vuelve a 0x80021C68."""
+# --- «<duelista> Booster Pack» (solo multiplicador > 1) -------------------------------------------------------
+# La pantalla de resultados (SPOILS) muestra UNA carta: gDuel_wSelectedCardID = lo que devuelve la rutina 1 (con el motor es
+# solo visual: la rutina 2 deposita el array). Con multiplicador > 1 la rutina 1 salta a FN3, que devuelve un id ficticio
+# (BOOSTER_ID, sin carta: la tabla de nombres 0x801D5800 tiene los slots 723..801 vacios) y apunta ese slot a un texto
+# «<nombre del duelista> Booster Pack» armado en RAM. Con x1 no se ejecuta nada de esto (el drop sigue como en el Vanilla).
+# FN3, su sufijo y el buffer van en la cola libre del SLUS (0x801D8F30..0x801D8FFF, ceros en el original, justo antes de la
+# tabla de glifos 0x801D9000), no en la zona 0x801AAC40: esa zona se copia entera a las arenas y no queda sitio. Esa cola era
+# margen para alargar nombres de cartas: core/cards.py baja su techo (SLUS_NAMES_MAX_OFFSET) a 0x1C9730 = esta rutina.
+BOOSTER_ID = 723
+BOOSTER_CODE_RAM = 0x801D8F30
+BOOSTER_SUFFIX_RAM = 0x801D8FD0
+BOOSTER_BUF_RAM = 0x801D8FE0
+BOOSTER_BUF_SIZE = 0x20
+BOOSTER_END_RAM = BOOSTER_BUF_RAM + BOOSTER_BUF_SIZE
+NAMES_BASE = 0x801D0000                   # los u16 de la tabla de nombres son relativos a esta base
+NAMES_TABLE_RAM = 0x801D5800
+DUELIST_SLOT0 = 808                       # slot de la tabla del duelista id 0 (id 1 = «Simon Muran»)
+OPPONENT_ID_RAM = 0x8009B361              # gDuel_bOpponentID (s8)
+NUM_DUELISTS = 39
+# Glifos de « Booster Pack» (codigo de glifo = indice de la tabla 0x801D9000) + FF. Los nombres del juego van en
+# minusculas/mayusculas mezcladas, asi que el sufijo tambien.
+BOOSTER_SUFFIX = bytes([0x00, 0x2D, 0x04, 0x04, 0x07, 0x02, 0x01, 0x08, 0x00, 0x2F, 0x03, 0x0F, 0x16, 0xFF])
+
+
+def _build_fn3() -> List[int]:
+    """Rutina 3 (solo x>1): arma «<duelista> Booster Pack», apunta el slot BOOSTER_ID a ese texto y devuelve $v0 = BOOSTER_ID.
+    Entra con $v1 = multiplicador y $v0 = último sorteo; si no aplica (x1 o id de duelista fuera de 1..39) sale con $v0 intacto."""
+    T0, T1, T2, T3, T4, T5, T6, T7 = 8, 9, 10, 11, 12, 13, 14, 15
+    slot = NAMES_TABLE_RAM + 2 * BOOSTER_ID
+    tab = NAMES_TABLE_RAM + 2 * DUELIST_SLOT0
+    buf_off = BOOSTER_BUF_RAM - NAMES_BASE
+    assert 0 < buf_off <= 0xFFFF and _lo(tab) == tab & 0xFFFF and tab & 0x8000 == 0 and slot & 0x8000 == 0
+    c = [0] * 40
+    RET, L1, L2, L3 = 38, 18, 26, 28
+    c[0] = _i(0x0B, _V1, _AT, 2)                              # sltiu $at,$v1,2        ; x1 -> nada
+    c[1] = _br(5, _AT, 0, 1, RET)                             # bne   $at,$zero,ret
+    c[3] = _i(0x0F, 0, T0, _hi(OPPONENT_ID_RAM))              # lui   $t0,hi(opp)
+    c[4] = _i(0x20, T0, T1, _lo(OPPONENT_ID_RAM))             # lb    $t1,lo(opp)($t0)
+    c[6] = _i(0x09, T1, T3, -1)                               # addiu $t3,$t1,-1
+    c[7] = _i(0x0B, T3, _AT, NUM_DUELISTS)                    # sltiu $at,$t3,39       ; id 1..39
+    c[8] = _br(4, _AT, 0, 8, RET)                             # beq   $at,$zero,ret
+    c[9] = (T1 << 16) | (T1 << 11) | (1 << 6)                 # sll   $t1,$t1,1       (delay slot)
+    c[10] = _i(0x0F, 0, T2, _hi(tab))                         # lui   $t2,hi(tabla+2*808)
+    c[11] = (T2 << 21) | (T1 << 16) | (T2 << 11) | 0x21         # addu  $t2,$t2,$t1
+    c[12] = _i(0x25, T2, T2, _lo(tab))                        # lhu   $t2,lo(tab)($t2) ; offset del nombre
+    c[13] = _i(0x0F, 0, T3, NAMES_BASE >> 16)                 # lui   $t3,0x801D
+    c[14] = (T2 << 21) | (T3 << 16) | (T2 << 11) | 0x21       # addu  $t2,$t2,$t3      ; puntero al nombre
+    c[15] = _i(0x0F, 0, T4, NAMES_BASE >> 16)                 # lui   $t4,0x801D
+    c[16] = _i(0x0D, T4, T4, buf_off)                         # ori   $t4,$t4,buf
+    c[17] = _i(0x09, 0, T7, 0xFF)                             # addiu $t7,$zero,0xFF
+    c[18] = _i(0x24, T2, T5, 0)                               # L1: lbu $t5,0($t2)
+    c[20] = _br(4, T5, T7, 20, L2)                            # beq   $t5,$t7,L2
+    c[22] = _i(0x28, T4, T5, 0)                               # sb    $t5,0($t4)
+    c[23] = _i(0x09, T2, T2, 1)                               # addiu $t2,$t2,1
+    c[24] = _br(4, 0, 0, 24, L1)                              # b     L1
+    c[25] = _i(0x09, T4, T4, 1)                               # addiu $t4,$t4,1        (delay slot)
+    c[26] = _i(0x0F, 0, T6, _hi(BOOSTER_SUFFIX_RAM))          # L2: lui $t6,hi(sufijo)
+    c[27] = _i(0x09, T6, T6, _lo(BOOSTER_SUFFIX_RAM))         # addiu $t6,$t6,lo(sufijo)
+    c[28] = _i(0x24, T6, T5, 0)                               # L3: lbu $t5,0($t6)
+    c[30] = _i(0x28, T4, T5, 0)                               # sb    $t5,0($t4)
+    c[31] = _i(0x09, T6, T6, 1)                               # addiu $t6,$t6,1
+    c[32] = _br(5, T5, T7, 32, L3)                            # bne   $t5,$t7,L3
+    c[33] = _i(0x09, T4, T4, 1)                               # addiu $t4,$t4,1        (delay slot)
+    c[34] = _i(0x0F, 0, T0, _hi(slot))                        # lui   $t0,hi(slot)
+    c[35] = _i(0x0D, 0, T1, buf_off)                          # ori   $t1,$zero,buf
+    c[36] = _i(0x29, T0, T1, _lo(slot))                       # sh    $t1,lo(slot)($t0)
+    c[37] = _i(0x09, 0, _V0, BOOSTER_ID)                      # addiu $v0,$zero,723
+    c[38] = _j(HOOK1_RETURN_RAM)                              # ret: j 0x80021C68
+    return c                                                  # c[39] = nop (cola de la rutina)
+
+
+def _build_fn1(booster: bool = False) -> List[int]:
+    """Rutina 1 (post-duelo): N sorteos -> array; $v0 = último sorteo; vuelve a 0x80021C68 (con `booster`, vía FN3)."""
     hi_s, hi_a = _hi(SCRATCH_RAM), _hi(ARRAY_RAM)
     code = [
         _i(0x0F, 0, _AT, hi_s),                  # 0  lui  $at, hi(scratch)
@@ -156,7 +227,7 @@ def _build_fn1() -> List[int]:
         0,                                       # 18 beq  $zero,$zero,loop (se completa abajo)
         _i(0x09, _S0, _S0, 1),                   # 19 addiu $s0,$s0,1            ; i++ (delay slot)
         _i(0x09, 0, _S0, 0),                     # 20 fin: addiu $s0,$zero,0     ; como el original
-        _j(HOOK1_RETURN_RAM),                    # 21 j    0x80021C68
+        _j(BOOSTER_CODE_RAM if booster else HOOK1_RETURN_RAM),   # 21 j    0x80021C68 (o FN3)
         0,                                       # 22 nop
     ]
     code[8] = _br(4, _V1, _S0, 8, 20)
@@ -192,9 +263,15 @@ def _build_fn2() -> List[int]:
     return code
 
 
-FN1_WORDS = _build_fn1()
+FN1_WORDS = _build_fn1()                  # variante sin «Booster Pack» (la de las builds anteriores)
+FN1_BOOSTER_WORDS = _build_fn1(True)
 FN2_WORDS = _build_fn2()
+FN3_WORDS = _build_fn3()
 assert len(FN1_WORDS) * 4 <= 0x60 and len(FN2_WORDS) * 4 <= 0x60
+assert BOOSTER_CODE_RAM + len(FN3_WORDS) * 4 <= BOOSTER_SUFFIX_RAM and BOOSTER_SUFFIX_RAM + len(BOOSTER_SUFFIX) <= BOOSTER_BUF_RAM
+assert BOOSTER_END_RAM <= 0x801D9000 and BOOSTER_CODE_RAM >= 0x801D8F30
+BOOSTER_BLOB = (struct.pack('<%dI' % len(FN3_WORDS), *FN3_WORDS)).ljust(BOOSTER_SUFFIX_RAM - BOOSTER_CODE_RAM, b'\0') \
+    + BOOSTER_SUFFIX
 HOOK1_WORD = _j(FN1_RAM)
 HOOK2_WORD = _j(FN2_RAM)
 
@@ -245,9 +322,24 @@ class EnginePatchManager:
         return "other"
 
     @staticmethod
+    def booster_present(exe: bytes) -> bool:
+        """True si la rutina 3 («<duelista> Booster Pack») está en la cola del SLUS y la rutina 1 salta a ella."""
+        o = ram_to_off(BOOSTER_CODE_RAM)
+        return (len(exe) >= ram_to_off(BOOSTER_END_RAM)
+                and _words(exe, ram_to_off(FN1_RAM), len(FN1_BOOSTER_WORDS)) == tuple(FN1_BOOSTER_WORDS)
+                and bytes(exe[o:o + len(BOOSTER_BLOB)]) == BOOSTER_BLOB)
+
+    @staticmethod
+    def booster_area_free(exe: bytes) -> bool:
+        """True si la cola del SLUS donde va la rutina 3 está en cero, como en el juego original."""
+        a, b = ram_to_off(BOOSTER_CODE_RAM), ram_to_off(BOOSTER_END_RAM)
+        return len(exe) >= b and not any(exe[a:b])
+
+    @staticmethod
     def _code_matches(exe: bytes) -> bool:
         o1, o2 = ram_to_off(FN1_RAM), ram_to_off(FN2_RAM)
-        return (_words(exe, o1, len(FN1_WORDS)) == tuple(FN1_WORDS)
+        fn1_plain = _words(exe, o1, len(FN1_WORDS)) == tuple(FN1_WORDS)
+        return ((fn1_plain or EnginePatchManager.booster_present(exe))
                 and _words(exe, o2, len(FN2_WORDS)) == tuple(FN2_WORDS))
 
     @staticmethod
@@ -255,9 +347,12 @@ class EnginePatchManager:
         target_exe: bytearray,
         drop_multiplier: int = 5,
         starchip_bonus: int = 0,
+        booster_pack: bool = True,
     ) -> int:
         """
         Instala el motor (1..100 cartas por duelo). Devuelve el número de parches escritos.
+        Con `booster_pack` (por defecto) y un multiplicador > 1 la pantalla de resultados muestra «<duelista> Booster Pack» en lugar
+        de la última carta; hace falta que la cola del SLUS 0x801D8F30.. esté en cero (si no, se instala el motor sin eso).
         Lanza EngineConflictError si el ejecutable ya tiene otro motor o código en la zona libre.
         """
         state = EnginePatchManager.detect_state(bytes(target_exe))
@@ -270,8 +365,14 @@ class EnginePatchManager:
         patches = 0
         if state == EnginePatchManager.ENGINE_VANILLA:
             o1, o2 = ram_to_off(FN1_RAM), ram_to_off(FN2_RAM)
-            struct.pack_into('<%dI' % len(FN1_WORDS), target_exe, o1, *FN1_WORDS)
+            use_booster = bool(booster_pack) and EnginePatchManager.booster_area_free(bytes(target_exe))
+            fn1 = FN1_BOOSTER_WORDS if use_booster else FN1_WORDS
+            struct.pack_into('<%dI' % len(fn1), target_exe, o1, *fn1)
             struct.pack_into('<%dI' % len(FN2_WORDS), target_exe, o2, *FN2_WORDS)
+            if use_booster:
+                ob = ram_to_off(BOOSTER_CODE_RAM)
+                target_exe[ob:ob + len(BOOSTER_BLOB)] = BOOSTER_BLOB
+                patches += 1
             struct.pack_into('<2I', target_exe, HOOK1_OFF, HOOK1_WORD, 0)
             struct.pack_into('<2I', target_exe, HOOK2_OFF, HOOK2_WORD, 0)
             patches += 4
@@ -353,7 +454,8 @@ class EnginePatchManager:
         """True si `chunk` (0x198 bytes de una arena) lleva la copia de ESTE motor."""
         n1, n2 = len(FN1_WORDS) * 4, len(FN2_WORDS) * 4
         return (len(chunk) >= 0x60 + n2
-                and chunk[:n1] == struct.pack('<%dI' % len(FN1_WORDS), *FN1_WORDS)
+                and chunk[:n1] in (struct.pack('<%dI' % len(FN1_WORDS), *FN1_WORDS),
+                                   struct.pack('<%dI' % len(FN1_BOOSTER_WORDS), *FN1_BOOSTER_WORDS))
                 and chunk[0x60:0x60 + n2] == struct.pack('<%dI' % len(FN2_WORDS), *FN2_WORDS))
 
     @staticmethod
@@ -409,6 +511,9 @@ class EnginePatchManager:
             end = o + ENGINE_ZONE_LIMIT
             last = max([i for i in range(o, min(end, len(exe))) if exe[i]] or [o + ENGINE_SPAN - 1])
             exe[o:max(o + ENGINE_SPAN, last + 1)] = bytes(max(ENGINE_SPAN, last + 1 - o))
+            ob = ram_to_off(BOOSTER_CODE_RAM)
+            if bytes(exe[ob:ob + len(BOOSTER_BLOB)]) == BOOSTER_BLOB:     # solo si es exactamente la rutina 3 de la suite
+                exe[ob:ob + len(BOOSTER_BLOB)] = bytes(len(BOOSTER_BLOB))
             result["slus_restored"] = True
         elif state == EnginePatchManager.ENGINE_X5:
             for off, v in x5ref["runs"]:
@@ -453,6 +558,7 @@ class EnginePatchManager:
             (HOOK1_OFF, HOOK1_OFF + 8, "gancho 1 (sorteo post-duelo)"),
             (HOOK2_OFF, HOOK2_OFF + 8, "gancho 2 (depósito en el baúl)"),
             (STARCHIP_OFF, STARCHIP_OFF + 4, "bono opcional de starchips"),
+            (ram_to_off(BOOSTER_CODE_RAM), ram_to_off(BOOSTER_CODE_RAM) + len(BOOSTER_BLOB), "rutina «Booster Pack» (cola libre)"),
             (ram_to_off(ENGINE_RAM), ram_to_off(ENGINE_RAM) + ENGINE_ZONE_LIMIT, "rutinas y datos del motor (zona libre)"),
         ] + EnginePatchManager.x5_regions()
 
@@ -468,6 +574,8 @@ class EnginePatchManager:
         results["post_duel_hook_ok"] = _words(target_exe, HOOK1_OFF, 1)[0] == HOOK1_WORD
         results["victory_hook_ok"] = _words(target_exe, HOOK2_OFF, 1)[0] == HOOK2_WORD
         results["engine_code_ok"] = EnginePatchManager._code_matches(target_exe)
+        if EnginePatchManager.booster_present(target_exe):
+            results["booster_pack"] = True
         mult = target_exe[MULT_OFF]
         results["drop_multiplier"] = mult
         results["drop_multiplier_valid"] = (1 <= mult <= MAX_DROPS)

@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+- **Multi-drop como «Booster Pack»:** con multiplicador mayor que 1, la pantalla SPOILS de los resultados muestra «<duelista> Booster Pack» (p. ej. «Simon Muran Booster Pack») en lugar de la última carta sorteada. Es solo visual: las cartas depositadas en el baúl son las mismas. Con x1 no cambia nada (el drop sigue como en el Vanilla). La rutina (`FN3`, 0xCE bytes) vive en la cola libre del SLUS (RAM 0x801D8F30..0x801D8FFF); por eso el techo de los nombres de cartas (`SLUS_NAMES_MAX_OFFSET`) baja de 0x1C9800 a 0x1C9730. Si la base ya usa esa cola, se instala el motor sin el Booster Pack.
+
 ### Fixed (motor de drops / congelamientos en PCSX ReARMed)
 - **Motor de drops reescrito (estilo Vanilla X5):** codigo estatico en la zona libre 0x801AAC40, sin codigo auto-modificable, preservando `$v0` y sin huecos de carga (load delay) del R3000. Verificado en el portatil (BellzMod 1.3 / TESTE3).
 - **El motor tambien se copia a las 7 arenas del WA_MRG** (offset 0xBC1C40 + n*0x75800): el juego carga la arena sobre esa zona de RAM al iniciar el duelo y pisaba el motor, causando el congelamiento tras YOU WIN y al repartir la mano.
