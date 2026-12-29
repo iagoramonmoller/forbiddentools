@@ -136,14 +136,14 @@ def _br(op: int, rs: int, rt: int, frm: int, to: int) -> int:
 # solo visual: la rutina 2 deposita el array). Con multiplicador > 1 la rutina 1 salta a FN3, que devuelve un id ficticio
 # (BOOSTER_ID, sin carta: la tabla de nombres 0x801D5800 tiene los slots 723..801 vacios) y apunta ese slot a un texto
 # «<nombre del duelista> Booster Pack» armado en RAM. Con x1 no se ejecuta nada de esto (el drop sigue como en el Vanilla).
-# FN3, su sufijo y el buffer van en la cola libre del SLUS (0x801D8F30..0x801D8FFF, ceros en el original, justo antes de la
+# FN3, su sufijo y el buffer van en la cola libre del SLUS (0x801D8F2C..0x801D8FFF, ceros en el original, justo antes de la
 # tabla de glifos 0x801D9000), no en la zona 0x801AAC40: esa zona se copia entera a las arenas y no queda sitio. Esa cola era
-# margen para alargar nombres de cartas: core/cards.py baja su techo (SLUS_NAMES_MAX_OFFSET) a 0x1C9730 = esta rutina.
+# margen para alargar nombres de cartas: core/cards.py baja su techo (SLUS_NAMES_MAX_OFFSET) a 0x1C972C = esta rutina.
 BOOSTER_ID = 723
-BOOSTER_CODE_RAM = 0x801D8F30
-BOOSTER_SUFFIX_RAM = 0x801D8FD0
-BOOSTER_BUF_RAM = 0x801D8FE0
-BOOSTER_BUF_SIZE = 0x20
+BOOSTER_CODE_RAM = 0x801D8F2C
+BOOSTER_SUFFIX_RAM = 0x801D8FCC
+BOOSTER_BUF_RAM = 0x801D8FDC
+BOOSTER_BUF_SIZE = 0x24                   # el nombre de duelista mas largo del Vanilla mide 19 glifos: 19 + sufijo (14, con FF) = 33
 BOOSTER_END_RAM = BOOSTER_BUF_RAM + BOOSTER_BUF_SIZE
 NAMES_BASE = 0x801D0000                   # los u16 de la tabla de nombres son relativos a esta base
 NAMES_TABLE_RAM = 0x801D5800
@@ -269,7 +269,7 @@ FN2_WORDS = _build_fn2()
 FN3_WORDS = _build_fn3()
 assert len(FN1_WORDS) * 4 <= 0x60 and len(FN2_WORDS) * 4 <= 0x60
 assert BOOSTER_CODE_RAM + len(FN3_WORDS) * 4 <= BOOSTER_SUFFIX_RAM and BOOSTER_SUFFIX_RAM + len(BOOSTER_SUFFIX) <= BOOSTER_BUF_RAM
-assert BOOSTER_END_RAM <= 0x801D9000 and BOOSTER_CODE_RAM >= 0x801D8F30
+assert BOOSTER_END_RAM <= 0x801D9000 and BOOSTER_CODE_RAM >= 0x801D8F2C
 BOOSTER_BLOB = (struct.pack('<%dI' % len(FN3_WORDS), *FN3_WORDS)).ljust(BOOSTER_SUFFIX_RAM - BOOSTER_CODE_RAM, b'\0') \
     + BOOSTER_SUFFIX
 HOOK1_WORD = _j(FN1_RAM)
@@ -352,7 +352,7 @@ class EnginePatchManager:
         """
         Instala el motor (1..100 cartas por duelo). Devuelve el número de parches escritos.
         Con `booster_pack` (por defecto) y un multiplicador > 1 la pantalla de resultados muestra «<duelista> Booster Pack» en lugar
-        de la última carta; hace falta que la cola del SLUS 0x801D8F30.. esté en cero (si no, se instala el motor sin eso).
+        de la última carta; hace falta que la cola del SLUS 0x801D8F2C.. esté en cero (si no, se instala el motor sin eso).
         Lanza EngineConflictError si el ejecutable ya tiene otro motor o código en la zona libre.
         """
         state = EnginePatchManager.detect_state(bytes(target_exe))

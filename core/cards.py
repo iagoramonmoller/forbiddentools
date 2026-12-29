@@ -38,7 +38,7 @@ SLUS_STATS_OFFSET = 0x1C4A44             # 722 * 4 bytes = 2888 bytes
 SLUS_NAMES_PTRS_OFFSET = 0x1C6000        # 1024 * 2 bytes = 2048 bytes (names & string pointer table)
 SLUS_STRING_TABLE_BASE = 0x1C0800        # Base address for relative pointers in string table
 SLUS_NAMES_OFFSET = 0x1C6800             # 0xFF-delimited names start
-SLUS_NAMES_MAX_OFFSET = 0x1C9730         # 0x1C9800 is the hard ceiling (font textures and glyph tables begin there); the last 0xD0 bytes
+SLUS_NAMES_MAX_OFFSET = 0x1C972C         # 0x1C9800 is the hard ceiling (font textures and glyph tables begin there); the last 0xD4 bytes
                                          # hold the engine's «<duelist> Booster Pack» routine (engine_patches.BOOSTER_CODE_RAM), so names stop here
 SLUS_DESCRIPTIONS_PTRS_OFFSET = 0x1B0A02 # 722 * 2 bytes = 1444 bytes (pointer table)
 SLUS_DESCRIPTIONS_BASE = 0x1B0800        # Base address for relative pointers
