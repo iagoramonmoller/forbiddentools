@@ -10,7 +10,7 @@ from services import generation
 from services.i18n import msg
 from services.project_flow import ProjectFlow
 
-REFERENCE_SHA256 = "574400d34a8947cb2d03cafe0a2b8276f1ec9b38585c4ee7d884197a74627605"
+REFERENCE_SHA256 = "20b87b3cba3fb1363fbda2f2f537dcc37573387f40f2fc956dd07c290b8fe172"
 REFERENCE_SIZE = 517872768
 
 

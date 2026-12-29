@@ -15,7 +15,7 @@ Para o teste, copie a pasta **inteira** `FM_Suite` (o `.exe` não funciona sozin
    .\FM_Suite.exe --selftest "C:\caminho\Vanilla.img" "C:\Temp\selftest"
    ```
    Abre uma caixa com o resultado e grava `C:\Temp\selftest\selftest.txt`. Esperado: `OK: igual ao build de referência.` com SHA-256
-   `574400d34a8947cb2d03cafe0a2b8276f1ec9b38585c4ee7d884197a74627605` (tamanho 517 872 768 bytes). Acrescente `--quiet` para não mostrar a caixa.
+   `20b87b3cba3fb1363fbda2f2f537dcc37573387f40f2fc956dd07c290b8fe172` (tamanho 517 872 768 bytes). Acrescente `--quiet` para não mostrar a caixa.
 6. Preferências e registro ficam em `%APPDATA%\ForbiddenTools\` (nunca na pasta do `.exe`): `error.log` (vazio se tudo correu bem) e `webview\` (dados do navegador embutido). Para um teste isolado, defina `FM_SUITE_CONFIG_DIR` apontando para outra pasta.
 
 ## A2. Gerar um patch e aplicá-lo como jogador (aplicador `.bps`)
@@ -28,7 +28,7 @@ Este fluxo vale para quem recebe o patch de outra pessoa e **não tem** a suite.
    ```powershell
    .\FM_Patcher.exe --apply "C:\patch\ref.bps" "C:\caminho\Vanilla.img" "C:\Temp\saida"
    ```
-   Grava `C:\Temp\saida\ref.bin`, `ref.cue` e `aplicador.txt` (resultado). Esperado para a build de referência: SHA-256 `574400d3…7605`.
+   Grava `C:\Temp\saida\ref.bin`, `ref.cue` e `aplicador.txt` (resultado). Esperado para a build de referência: SHA-256 `20b87b3c…e172`.
 6. O aplicador **não usa rede** e tem interface em PT/EN/ES (caixa «Idioma», padrão: idioma do Windows).
 7. Se o aplicador fechar com uma caixa «Unhandled exception», anote o texto dela (é o traceback do PyInstaller) e envie junto com o `.bps` e o `manifest.json`.
 
